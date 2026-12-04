@@ -21,7 +21,7 @@ const state = {
 };
 
 const STATUS = { booked: 'محجوز', done: 'تم', cancelled: 'ملغي', no_show: 'لم يحضر' };
-const API_BASE = location.hostname.endsWith('github.io') ? 'https://lamsa-salon.vercel.app' : '';
+const API_BASE = location.hostname.endsWith('github.io') ? 'https://lamsa-salon-delta.vercel.app' : '';
 const money = n => Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ج.م';
 
 async function api(path, options) {
