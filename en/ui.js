@@ -1,4 +1,13 @@
 const app = document.getElementById('app');
+const SVC_EN = {
+  haircut: 'Haircut & styling', blowdry: 'Blow dry & styling', 'color-full': 'Full colour',
+  highlights: 'Highlights', protein: 'Protein treatment', mask: 'Treatment mask',
+  manicure: 'Manicure', pedicure: 'Pedicure', makeup: 'Evening makeup', wax: 'Waxing'
+};
+const CAT_EN = { 'شعر': 'Hair', 'صبغة': 'Colour', 'علاج': 'Treatments', 'أظافر': 'Nails', 'مكياج': 'Makeup', 'بشرة': 'Skin' };
+const svcName = s => SVC_EN[s.slug] || s.name;
+const catName = c => CAT_EN[c] || c;
+
 const PHONE_KEY = 'lamsa_phone_v1';
 
 const state = {
@@ -87,9 +96,9 @@ function serviceById(id) { return state.services.find(s => s.id === Number(id));
 function renderServices() {
   const cats = [...new Set(state.services.map(s => s.category))];
   return `<div class="section-title"><h2>Services</h2><span>${state.services.length} services</span></div>
-  ${cats.map(c => `<div class="card"><div class="section-title"><h2>${c}</h2><span>${state.services.filter(s => s.category === c).length}</span></div>
+  ${cats.map(c => `<div class="card"><div class="section-title"><h2>${catName(c)}</h2><span>${state.services.filter(s => s.category === c).length}</span></div>
     ${state.services.filter(s => s.category === c).map(s => `<div class="cart-line">
-      <div class="name">${s.name}<br><small class="tag">${s.duration_min} min</small></div>
+      <div class="name">${svcName(s)}<br><small class="tag">${s.duration_min} min</small></div>
       <b>${money(s.price)}</b>
       <button class="add" data-book="${s.id}">Book</button>
     </div>`).join('')}
@@ -118,10 +127,10 @@ function renderBook() {
   const svc = serviceById(state.serviceId);
   const days = nextDays(14);
   const date = state.date || nextOpenDay();
-  return `<div class="section-title"><h2>Book an appointment</h2><span>${svc ? svc.name + ' · ' + svc.duration_min + ' min' : 'Choose a service'}</span></div>
+  return `<div class="section-title"><h2>Book an appointment</h2><span>${svc ? svcName(svc) + ' · ' + svc.duration_min + ' min' : 'Choose a service'}</span></div>
   <div class="card">
     <label>Service</label>
-    <select id="serviceSel">${state.services.map(s => `<option value="${s.id}" ${s.id === Number(state.serviceId) ? 'selected' : ''}>${s.name} — ${money(s.price)} (${s.duration_min} min)</option>`).join('')}</select>
+    <select id="serviceSel">${state.services.map(s => `<option value="${s.id}" ${s.id === Number(state.serviceId) ? 'selected' : ''}>${svcName(s)} — ${money(s.price)} (${s.duration_min} min)</option>`).join('')}</select>
     <label>Today</label>
     <div class="chips" style="flex-wrap:wrap">${days.map(d => `<button class="chip ${d === date ? 'active' : ''}" data-day="${d}" ${isFriday(d) ? 'disabled style="opacity:.4"' : ''}>${prettyDate(d)}</button>`).join('')}</div>
     ${isFriday(date) ? '<div class="err">The salon is closed on Friday. Pick another day.</div>' : ''}
