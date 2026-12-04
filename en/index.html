@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamsa — salon booking</title>
+<meta name="description" content="Lamsa salon: real appointment booking with availability computed on the server, cancellation, a daily agenda and reports.">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="en.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">L</div>
+    <div>
+      <h1>Lamsa</h1>
+      <p>Salon · Saturday to Thursday, 10am to 8pm</p>
+    </div>
+  </div>
+  <div class="open-badge" id="openBadge">Book online</div>
+</header>
+
+<main id="app"></main>
+
+<nav class="tabbar" id="tabbar">
+  <button data-tab="services" class="active"><span>Services</span></button>
+  <button data-tab="book"><span>Book</span></button>
+  <button data-tab="mine"><span>My bookings</span></button>
+  <button data-tab="today"><span>Today</span></button>
+  <button data-tab="reports"><span>Reports</span></button>
+</nav>
+
+<footer class="foot">
+  <p>Available times are computed on the server from the opening hours, each service's duration and the bookings stored in PostgreSQL · prices are the salon's own price list · cancellation is free up to two hours before the appointment.</p>
+</footer>
+<script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+
+/* English build: left-to-right, same components as the Arabic app. */
+body{direction:ltr;text-align:left}
+.topbar, .tabbar, .card, .khead, .totals, .orow, .cmprow{direction:ltr}
+.foot{direction:ltr;text-align:left}
