@@ -1,0 +1,299 @@
+const app = document.getElementById('app');
+const PHONE_KEY = 'lamsa_phone_v1';
+
+const state = {
+  tab: 'services',
+  services: [],
+  stylists: [],
+  hours: null,
+  serviceId: null,
+  date: null,
+  slots: null,
+  slotsLoading: false,
+  placed: null,
+  phone: localStorage.getItem(PHONE_KEY) || '',
+  myBookings: null,
+  agendaDate: null,
+  agenda: null,
+  stats: null,
+  error: '',
+  busy: false
+};
+
+const STATUS = { booked: 'محجوز', done: 'تم', cancelled: 'ملغي', no_show: 'لم يحضر' };
+const API_BASE = location.hostname.endsWith('github.io') ? 'https://lamsa-salon.vercel.app' : '';
+const money = n => Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ج.م';
+
+async function api(path, options) {
+  const res = await fetch(API_BASE + '/api/' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'خطأ في الاتصال');
+  return data;
+}
+
+function cairoToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+function nextDays(n) {
+  const out = [];
+  const base = new Date(cairoToday() + 'T12:00:00Z');
+  for (let i = 0; i < n; i++) {
+    const d = new Date(base.getTime() + i * 86400000);
+    out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+function dayName(dateStr) {
+  const names = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  return names[new Date(dateStr + 'T12:00:00Z').getUTCDay()];
+}
+function prettyDate(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00Z');
+  return dayName(dateStr) + ' ' + d.getUTCDate() + '/' + (d.getUTCDate() ? d.getUTCMonth() + 1 : '');
+}
+function isFriday(dateStr) { return new Date(dateStr + 'T12:00:00Z').getUTCDay() === 5; }
+
+function toast(msg) {
+  let el = document.querySelector('.toast');
+  if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function setTab(tab) {
+  state.tab = tab;
+  state.error = '';
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  render();
+  if (tab === 'mine') loadMine();
+  if (tab === 'today') loadAgenda();
+  if (tab === 'reports') loadStats();
+  window.scrollTo({ top: 0 });
+}
+
+function serviceById(id) { return state.services.find(s => s.id === Number(id)); }
+
+function renderServices() {
+  const cats = [...new Set(state.services.map(s => s.category))];
+  return `<div class="section-title"><h2>الخدمات</h2><span>${state.services.length} خدمة</span></div>
+  ${cats.map(c => `<div class="card"><div class="section-title"><h2>${c}</h2><span>${state.services.filter(s => s.category === c).length}</span></div>
+    ${state.services.filter(s => s.category === c).map(s => `<div class="cart-line">
+      <div class="name">${s.name_ar}<br><small class="tag">${s.duration_min} دقيقة</small></div>
+      <b>${money(s.price)}</b>
+      <button class="add" data-book="${s.id}">احجز</button>
+    </div>`).join('')}
+  </div>`).join('')}
+  <div class="card"><div class="section-title"><h2>مواعيد العمل</h2><span>الكوافير</span></div>
+    <div class="top-item"><span>السبت – الخميس</span><b>10:00 ص – 8:00 م</b></div>
+    <div class="top-item"><span>الجمعة</span><b>مغلق</b></div>
+    <div class="top-item"><span>الإلغاء المجاني</span><b>حتى ساعتين قبل الميعاد</b></div>
+  </div>`;
+}
+
+function renderBook() {
+  if (state.placed) {
+    const b = state.placed;
+    return `<div class="section-title"><h2>تم الحجز</h2><span>${b.public_id}</span></div>
+    <div class="card">
+      <div class="big-id">${b.public_id}</div>
+      <div class="ok-box">الحجز مؤكد. احتفظ بالرقم ده أو ابحث برقم الموبايل في تاب "حجوزاتي".</div>
+      <div class="top-item"><span>الخدمة</span><b>${b.service_name}</b></div>
+      <div class="top-item"><span>اليوم</span><b>${prettyDate(b.booking_date)}</b></div>
+      <div class="top-item"><span>الميعاد</span><b>${b.time}</b></div>
+      <div class="top-item"><span>السعر</span><b>${money(b.price)}</b></div>
+      <button class="primary" id="newBooking">احجز ميعاد تاني</button>
+    </div>`;
+  }
+  const svc = serviceById(state.serviceId);
+  const days = nextDays(14);
+  const date = state.date || cairoToday();
+  return `<div class="section-title"><h2>حجز ميعاد</h2><span>${svc ? svc.name_ar + ' · ' + svc.duration_min + ' دقيقة' : 'اختار الخدمة'}</span></div>
+  <div class="card">
+    <label>الخدمة</label>
+    <select id="serviceSel">${state.services.map(s => `<option value="${s.id}" ${s.id === Number(state.serviceId) ? 'selected' : ''}>${s.name_ar} — ${money(s.price)} (${s.duration_min} د)</option>`).join('')}</select>
+    <label>اليوم</label>
+    <div class="chips" style="flex-wrap:wrap">${days.map(d => `<button class="chip ${d === date ? 'active' : ''}" data-day="${d}" ${isFriday(d) ? 'disabled style="opacity:.4"' : ''}>${prettyDate(d)}</button>`).join('')}</div>
+    ${isFriday(date) ? '<div class="err">الكوافير مغلق يوم الجمعة. اختار يوم تاني.</div>' : ''}
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>المواعيد المتاحة</h2><span>${state.slotsLoading ? 'جاري التحميل…' : (state.slots ? state.slots.length + ' ميعاد' : '')}</span></div>
+    ${state.slotsLoading ? '<div class="empty">جاري تحميل المواعيد…</div>' : ''}
+    ${state.slots && !state.slots.length && !isFriday(date) ? '<div class="empty">مفيش مواعيد فاضية في اليوم ده. جرب يوم تاني.</div>' : ''}
+    <div class="slot-grid">${(state.slots || []).map(s => `<button class="slot" data-slot="${s.time}">${s.time}<small>${s.stylists.length} متاح</small></button>`).join('')}</div>
+  </div>
+  ${state.error ? `<div class="err">${state.error}</div>` : ''}`;
+}
+
+function renderMine() {
+  if (state.myBookings === null) return `<div class="section-title"><h2>حجوزاتي</h2></div><div class="empty">اكتب رقم موبايلك لعرض حجوزاتك.</div>`;
+  return `<div class="section-title"><h2>حجوزاتي</h2><span>${state.myBookings.length} حجز</span></div>
+  ${state.myBookings.length ? state.myBookings.map(b => `<div class="card">
+      <div class="khead"><b>${b.public_id}</b><span class="tag">${STATUS[b.status] || b.status}</span></div>
+      <div class="top-item"><span>${b.service_name} مع ${b.stylist_name}</span><b>${prettyDate(b.booking_date)} · ${b.time}</b></div>
+      <div class="top-item"><span>السعر</span><b>${money(b.price)}</b></div>
+      ${b.cancellable ? `<button class="ghost" data-cancel="${b.public_id}" style="margin-top:10px">إلغاء الحجز</button>` : ''}
+    </div>`).join('') : '<div class="empty">مفيش حجوزات بالرقم ده.</div>'}`;
+}
+
+function renderToday() {
+  const a = state.agenda;
+  if (!a) return `<div class="section-title"><h2>اليوم</h2></div><div class="empty">جاري التحميل…</div>`;
+  return `<div class="section-title"><h2>أجندة ${prettyDate(a.date)}</h2><span>${a.bookings.filter(b => b.status === 'booked').length} حجز نشط</span></div>
+  <div class="card">
+    <label>اليوم</label>
+    <input type="date" id="agendaDate" value="${a.date}">
+  </div>
+  <div class="kpis">${a.stylists.map(s => `<div class="kpi"><span>${s.name_ar}</span><b>${s.utilization}%</b></div>`).join('')}</div>
+  ${a.bookings.length ? a.bookings.map(b => `<div class="card kcard ${b.status === 'booked' ? '' : 'ready'}">
+      <div class="khead"><b>${b.time} – ${b.end_time}</b><span class="tag">${STATUS[b.status] || b.status}</span></div>
+      <div class="kitems">${b.service_name} · ${b.stylist_name} · ${b.customer_name} · ${b.phone}</div>
+      <div class="kitems">${money(b.price)} · ${b.public_id}</div>
+      ${b.status === 'booked' ? `<div class="kactions">
+        <button class="go" data-mark="${b.public_id}" data-status="done">تم</button>
+        <button class="bad" data-mark="${b.public_id}" data-status="no_show">لم يحضر</button>
+      </div>` : ''}
+    </div>`).join('') : '<div class="empty">مفيش حجوزات في اليوم ده.</div>'}`;
+}
+
+function renderReports() {
+  const s = state.stats;
+  if (!s) return `<div class="section-title"><h2>التقارير</h2></div><div class="empty">جاري التحميل…</div>`;
+  const maxRev = Math.max(1, ...s.week.map(w => Number(w.revenue)));
+  return `<div class="section-title"><h2>تقارير اليوم</h2><span>${prettyDate(s.date)}</span></div>
+  <div class="kpis">
+    <div class="kpi"><span>حجوزات نشطة</span><b>${s.today.booked}</b></div>
+    <div class="kpi"><span>إيراد متوقع</span><b>${money(s.today.expected_revenue)}</b></div>
+    <div class="kpi"><span>إلغاءات</span><b>${s.today.cancelled}</b></div>
+    <div class="kpi"><span>لم يحضر</span><b>${s.today.no_show}</b></div>
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>إشغال الكوافيرات</h2><span>${s.utilization}% إجمالي</span></div>
+    ${s.stylists.map(x => `<div class="top-item"><span>${x.name}</span><b>${x.utilization}%</b></div>`).join('')}
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>آخر 7 أيام</h2><span>إيراد</span></div>
+    <div class="bars">${s.week.map(w => `<div class="bar"><i style="height:${Math.round(Number(w.revenue) / maxRev * 90)}px"></i><span>${w.day}</span></div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>أكثر الخدمات طلباً</h2><span>30 يوم</span></div>
+    ${s.top.map(t => `<div class="top-item"><span>${t.name}</span><b>${t.bookings} × · ${money(t.revenue)}</b></div>`).join('') || '<div class="empty">لا يوجد</div>'}
+    <button class="ghost" id="statsRefresh" style="margin-top:10px">تحديث</button>
+  </div>`;
+}
+
+function render() {
+  const views = { services: renderServices, book: renderBook, mine: renderMine, today: renderToday, reports: renderReports };
+  app.innerHTML = (views[state.tab] || renderServices)();
+  bind();
+}
+
+function bind() {
+  document.querySelectorAll('[data-book]').forEach(b => b.onclick = () => {
+    state.serviceId = Number(b.dataset.book);
+    state.placed = null;
+    setTab('book');
+    loadSlots();
+  });
+  const sel = document.getElementById('serviceSel');
+  if (sel) sel.onchange = e => { state.serviceId = Number(e.target.value); state.slots = null; render(); loadSlots(); };
+  document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+    state.date = b.dataset.day; state.slots = null; render(); loadSlots();
+  });
+  document.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => bookSlot(b.dataset.slot));
+  const nb = document.getElementById('newBooking');
+  if (nb) nb.onclick = () => { state.placed = null; state.slots = null; render(); loadSlots(); };
+  const ag = document.getElementById('agendaDate');
+  if (ag) ag.onchange = e => { state.agendaDate = e.target.value; loadAgenda(); };
+  document.querySelectorAll('[data-mark]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await api('mark', { method: 'POST', body: JSON.stringify({ public_id: b.dataset.mark, status: b.dataset.status }) }); toast('تم تحديث الحجز'); await loadAgenda(); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  });
+  document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await api('cancel', { method: 'POST', body: JSON.stringify({ public_id: b.dataset.cancel, phone: state.phone }) }); toast('تم إلغاء الحجز'); await loadMine(); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  });
+  const sr = document.getElementById('statsRefresh');
+  if (sr) sr.onclick = loadStats;
+}
+
+function askPhone() {
+  return `<div class="card">
+    <label>رقم الموبايل</label>
+    <input id="phoneInput" inputmode="numeric" value="${state.phone}" placeholder="01xxxxxxxxx">
+    <button class="primary" id="phoneBtn">اعرض حجوزاتي</button>
+  </div>`;
+}
+
+async function loadSlots() {
+  if (!state.serviceId) return;
+  state.slotsLoading = true; render();
+  try {
+    const d = await api('availability?date=' + (state.date || cairoToday()) + '&service_id=' + state.serviceId);
+    state.slots = d.slots; state.date = d.date;
+  } catch (e) { state.error = e.message; state.slots = []; }
+  state.slotsLoading = false; render();
+}
+
+async function bookSlot(time) {
+  const name = prompt('الاسم؟');
+  if (!name) return;
+  const phone = prompt('رقم الموبايل (11 رقم يبدأ ب 01)؟', state.phone);
+  if (!phone) return;
+  state.busy = true; state.error = '';
+  try {
+    const { booking } = await api('bookings', {
+      method: 'POST',
+      body: JSON.stringify({ service_id: state.serviceId, stylist_id: 'any', date: state.date || cairoToday(), time, customer_name: name, phone })
+    });
+    state.phone = phone; localStorage.setItem(PHONE_KEY, phone);
+    state.placed = booking; state.slots = null; state.busy = false;
+    render();
+  } catch (e) {
+    state.busy = false; state.error = e.message; render();
+    if (/اتحجز/.test(e.message)) loadSlots();
+  }
+}
+
+async function loadMine() {
+  if (!state.phone) {
+    app.innerHTML = `<div class="section-title"><h2>حجوزاتي</h2></div>` + askPhone();
+    const btn = document.getElementById('phoneBtn');
+    btn.onclick = () => { state.phone = document.getElementById('phoneInput').value.trim(); localStorage.setItem(PHONE_KEY, state.phone); loadMine(); };
+    return;
+  }
+  try { const { bookings } = await api('bookings?phone=' + encodeURIComponent(state.phone)); state.myBookings = bookings; }
+  catch (e) { state.myBookings = []; state.error = e.message; }
+  render();
+}
+
+async function loadAgenda() {
+  const d = state.agendaDate || cairoToday();
+  try { state.agenda = await api('agenda?date=' + d); state.agendaDate = d; } catch (e) { state.error = e.message; }
+  if (state.tab === 'today') render();
+}
+
+async function loadStats() {
+  try { state.stats = await api('stats'); } catch (e) { state.error = e.message; }
+  if (state.tab === 'reports') render();
+}
+
+async function boot() {
+  try {
+    const d = await api('services');
+    state.services = d.services; state.stylists = d.stylists; state.hours = d.hours;
+    state.serviceId = state.services[0].id;
+    state.date = cairoToday();
+  } catch (e) {
+    app.innerHTML = '<div class="empty">تعذر تحميل الخدمات: ' + e.message + '</div>';
+    return;
+  }
+  const t = new URLSearchParams(location.search).get('tab');
+  if (t && ['services', 'book', 'mine', 'today', 'reports'].includes(t)) setTab(t); else render();
+  if (state.tab === 'book') loadSlots();
+}
+document.querySelectorAll('#tabbar button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+boot();

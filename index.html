@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لمسة — حجز مواعيد الكوافير</title>
+<meta name="description" content="كوافير لمسة: حجز مواعيد حقيقي بمواعيد متاحة محسوبة على السيرفر، إلغاء، وأجندة يومية وتقارير.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">ل</div>
+    <div>
+      <h1>لمسة</h1>
+      <p>كوافير · السبت–الخميس 10ص–8م</p>
+    </div>
+  </div>
+  <div class="open-badge" id="openBadge">حجز أونلاين</div>
+</header>
+
+<main id="app"></main>
+
+<nav class="tabbar" id="tabbar">
+  <button data-tab="services" class="active"><span>الخدمات</span></button>
+  <button data-tab="book"><span>حجز</span></button>
+  <button data-tab="mine"><span>حجوزاتي</span></button>
+  <button data-tab="today"><span>اليوم</span></button>
+  <button data-tab="reports"><span>التقارير</span></button>
+</nav>
+
+<footer class="foot">
+  <p>المواعيد المتاحة تُحسب على السيرفر من مواعيد العمل ومدة كل خدمة والحجوزات المحفوظة في PostgreSQL · الأسعار قائمة أسعار الكوافير · الإلغاء مجاني حتى ساعتين قبل الميعاد.</p>
+</footer>
+<script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+const { query, getPool } = require('../lib/db');
+const S = require('../lib/schedule');
+
+function json(res, status, body) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.end(JSON.stringify(body));
+}
+function fail(res, status, message) { json(res, status, { error: message }); }
+function bad(message) { return Object.assign(new Error(message), { status: 400 }); }
+
+async function readBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch (e) { throw bad('JSON غير صحيح'); }
+}
+
+function parts(req) {
+  const u = new URL(req.url, 'http://localhost');
+  const clean = u.pathname.replace(/^\/api\/?/, '').replace(/^index\.js\/?/, '');
+  return { path: clean.split('/').filter(Boolean), q: u.searchParams };
+}
+
+// الوقت الحالي بتوقيت القاهرة، محسوب كتاريخ + دقيقة من منتصف الليل
+function cairoNow() {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  const p = Object.fromEntries(fmt.formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { date: p.year + '-' + p.month + '-' + p.day, minute: Number(p.hour) * 60 + Number(p.minute) };
+}
+function minutesBetween(fromDate, fromMin, toDate, toMin) {
+  const a = Date.parse(fromDate + 'T00:00:00Z');
+  const b = Date.parse(toDate + 'T00:00:00Z');
+  return Math.round((b - a) / 60000) + (toMin - fromMin);
+}
+function validDate(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))) throw bad('تاريخ غير صحيح');
+  if (Number.isNaN(Date.parse(d + 'T00:00:00Z'))) throw bad('تاريخ غير صحيح');
+  return d;
+}
+
+async function loadServices() {
+  const { rows } = await query('SELECT id, slug, name_ar, category, duration_min, price, description FROM services ORDER BY id');
+  return rows.map(r => ({ ...r, price: Number(r.price) }));
+}
+async function loadStylists() {
+  const { rows } = await query('SELECT id, name_ar, role_ar FROM stylists WHERE active ORDER BY id');
+  return rows;
+}
+async function bookingsForDate(date) {
+  const { rows } = await query('SELECT id, public_id, service_id, stylist_id, booking_date, start_min, end_min, price, customer_name, phone, status FROM bookings WHERE booking_date = $1', [date]);
+  return rows.map(r => ({ ...r, booking_date: r.booking_date instanceof Date ? r.booking_date.toISOString().slice(0, 10) : String(r.booking_date).slice(0, 10) }));
+}
+
+async function availability(date, serviceId) {
+  const d = validDate(date);
+  const { rows: svc } = await query('SELECT id, name_ar, duration_min, price FROM services WHERE id = $1', [serviceId]);
+  if (!svc.length) throw bad('الخدمة غير موجودة');
+  const service = svc[0];
+  const stylists = await loadStylists();
+  const bookings = await bookingsForDate(d);
+  const now = cairoNow();
+  const slots = S.freeSlots({ dateStr: d, durationMin: service.duration_min, bookings, stylistIds: stylists.map(s => s.id) })
+    .filter(s => minutesBetween(now.date, now.minute, d, s.minute) >= 30)
+    .map(s => ({ ...s, stylists: s.stylists.map(id => ({ id, name: (stylists.find(x => x.id === id) || {}).name_ar })) }));
+  return { date: d, open: S.isOpenDay(d), duration_min: service.duration_min, price: Number(service.price), slots, now };
+}
+
+async function createBooking(body) {
+  const date = validDate(body.date);
+  const serviceId = parseInt(body.service_id, 10);
+  const startMin = S.parseTime(body.time);
+  const name = String(body.customer_name || '').trim();
+  const phone = String(body.phone || '').replace(/\s+/g, '');
+  if (!serviceId) throw bad('اختار الخدمة');
+  if (name.length < 2) throw bad('اكتب الاسم');
+  if (!/^01\d{9}$/.test(phone)) throw bad('رقم موبايل مصري غير صحيح (11 رقم يبدأ ب 01)');
+  if (!S.isOpenDay(date)) throw bad('الكوافير مغلق يوم الجمعة');
+  const { rows: svc } = await query('SELECT id, name_ar, duration_min, price FROM services WHERE id = $1', [serviceId]);
+  if (!svc.length) throw bad('الخدمة غير موجودة');
+  const service = svc[0];
+  if (!S.fitsInDay(startMin, service.duration_min)) throw bad('الميعاد خارج مواعيد العمل أو مش كفاية للخدمة');
+  const now = cairoNow();
+  if (minutesBetween(now.date, now.minute, date, startMin) < 30) throw bad('لازم تحجز قبل الميعاد بـ 30 دقيقة على الأقل');
+
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    // قفل الكوافيرات عشان مفيش حجزين في نفس الوقت
+    const { rows: stylists } = await client.query('SELECT id FROM stylists WHERE active ORDER BY id FOR UPDATE');
+    const { rows: existing } = await client.query("SELECT stylist_id, start_min, end_min, status FROM bookings WHERE booking_date = $1 AND status <> 'cancelled'", [date]);
+    const wanted = body.stylist_id && body.stylist_id !== 'any' ? parseInt(body.stylist_id, 10) : null;
+    let stylistId = null;
+    if (wanted) {
+      if (S.stylistFree(wanted, startMin, service.duration_min, existing)) stylistId = wanted;
+    } else {
+      stylistId = S.pickStylist(stylists.map(s => s.id), startMin, service.duration_min, existing);
+    }
+    if (!stylistId) throw Object.assign(new Error('الميعاد ده اتحجز، اختار ميعاد تاني'), { status: 409 });
+    const { rows: [booking] } = await client.query(
+      `INSERT INTO bookings (public_id, service_id, stylist_id, booking_date, start_min, end_min, price, customer_name, phone, status)
+       VALUES ('LM-' || to_char(now() AT TIME ZONE 'Africa/Cairo', 'YYMMDD') || '-' || lpad(nextval('bookings_seq')::text, 4, '0'),
+               $1, $2, $3, $4, $5, $6, $7, $8, 'booked') RETURNING *`,
+      [serviceId, stylistId, date, startMin, startMin + service.duration_min, service.price, name, phone]
+    );
+    await client.query('COMMIT');
+    return { ...booking, booking_date: date, service_name: service.name_ar, time: S.fmt(startMin) };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+async function myBookings(phone) {
+  if (!/^01\d{9}$/.test(String(phone || ''))) throw bad('رقم موبايل غير صحيح');
+  const { rows } = await query(
+    `SELECT b.*, s.name_ar AS service_name, st.name_ar AS stylist_name
+     FROM bookings b JOIN services s ON s.id = b.service_id JOIN stylists st ON st.id = b.stylist_id
+     WHERE b.phone = $1 ORDER BY b.booking_date DESC, b.start_min DESC LIMIT 30`, [phone]);
+  const now = cairoNow();
+  return rows.map(r => ({
+    ...r,
+    booking_date: String(r.booking_date).slice(0, 10),
+    time: S.fmt(r.start_min),
+    cancellable: r.status === 'booked' && minutesBetween(now.date, now.minute, String(r.booking_date).slice(0, 10), r.start_min) >= S.CANCEL_HOURS * 60
+  }));
+}
+
+async function cancelBooking(body) {
+  const id = String(body.public_id || '').trim();
+  const phone = String(body.phone || '').replace(/\s+/g, '');
+  const { rows } = await query('SELECT * FROM bookings WHERE public_id = $1', [id]);
+  if (!rows.length) throw Object.assign(new Error('مفيش حجز بالرقم ده'), { status: 404 });
+  const b = rows[0];
+  if (b.phone !== phone) throw Object.assign(new Error('رقم الموبايل مش مطابق للحجز'), { status: 403 });
+  if (b.status !== 'booked') throw Object.assign(new Error('الحجز مش قابل للإلغاء (الحالة: ' + b.status + ')'), { status: 409 });
+  const now = cairoNow();
+  const dateStr = String(b.booking_date).slice(0, 10);
+  if (minutesBetween(now.date, now.minute, dateStr, b.start_min) < S.CANCEL_HOURS * 60) {
+    throw Object.assign(new Error('الإلغاء المجاني متاح حتى ' + S.CANCEL_HOURS + ' ساعات قبل الميعاد'), { status: 409 });
+  }
+  const { rows: [updated] } = await query("UPDATE bookings SET status = 'cancelled' WHERE id = $1 RETURNING *", [b.id]);
+  return { ...updated, booking_date: dateStr };
+}
+
+async function markBooking(body) {
+  const id = String(body.public_id || '').trim();
+  const status = String(body.status || '');
+  if (!['done', 'no_show'].includes(status)) throw bad('حالة غير صحيحة');
+  const { rows } = await query('SELECT * FROM bookings WHERE public_id = $1', [id]);
+  if (!rows.length) throw Object.assign(new Error('مفيش حجز بالرقم ده'), { status: 404 });
+  if (rows[0].status !== 'booked') throw Object.assign(new Error('الحجز مش في حالة محجوز'), { status: 409 });
+  const { rows: [updated] } = await query('UPDATE bookings SET status = $1 WHERE id = $2 RETURNING *', [status, rows[0].id]);
+  return updated;
+}
+
+async function agenda(date) {
+  const d = validDate(date);
+  const { rows } = await query(
+    `SELECT b.public_id, b.start_min, b.end_min, b.status, b.customer_name, b.phone, b.price,
+            s.name_ar AS service_name, st.name_ar AS stylist_name, b.stylist_id
+     FROM bookings b JOIN services s ON s.id = b.service_id JOIN stylists st ON st.id = b.stylist_id
+     WHERE b.booking_date = $1 ORDER BY b.start_min, b.stylist_id`, [d]);
+  const stylists = await loadStylists();
+  const bookings = await bookingsForDate(d);
+  return {
+    date: d,
+    open: S.isOpenDay(d),
+    stylists: stylists.map(s => ({
+      ...s,
+      utilization: S.utilization(bookings.filter(b => b.stylist_id === s.id), [s.id], d)
+    })),
+    bookings: rows.map(r => ({ ...r, time: S.fmt(r.start_min), end_time: S.fmt(r.end_min), price: Number(r.price) }))
+  };
+}
+
+async function stats() {
+  const now = cairoNow();
+  const { rows: [today] } = await query(
+    `SELECT COUNT(*) FILTER (WHERE status = 'booked')::int AS booked,
+            COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+            COUNT(*) FILTER (WHERE status = 'no_show')::int AS no_show,
+            COUNT(*) FILTER (WHERE status = 'done')::int AS done,
+            COALESCE(SUM(price) FILTER (WHERE status IN ('booked','done')), 0)::numeric(12,2) AS expected_revenue
+     FROM bookings WHERE booking_date = $1`, [now.date]);
+  const stylists = await loadStylists();
+  const bookings = await bookingsForDate(now.date);
+  const { rows: week } = await query(
+    `SELECT to_char(booking_date, 'MM-DD') AS day, COUNT(*)::int AS bookings, COALESCE(SUM(price),0)::numeric(12,2) AS revenue
+     FROM bookings WHERE booking_date >= $1::date AND booking_date < $1::date + interval '7 days' AND status IN ('booked','done')
+     GROUP BY 1 ORDER BY 1`, [now.date]);
+  const { rows: top } = await query(
+    `SELECT s.name_ar AS name, COUNT(*)::int AS bookings, COALESCE(SUM(b.price),0)::numeric(12,2) AS revenue
+     FROM bookings b JOIN services s ON s.id = b.service_id
+     WHERE b.booking_date >= $1::date - interval '30 days' AND b.status IN ('booked','done')
+     GROUP BY 1 ORDER BY bookings DESC LIMIT 5`, [now.date]);
+  return {
+    date: now.date,
+    today,
+    utilization: S.utilization(bookings, stylists.map(s => s.id), now.date),
+    stylists: stylists.map(s => ({ name: s.name_ar, utilization: S.utilization(bookings.filter(b => b.stylist_id === s.id), [s.id], now.date) })),
+    week, top
+  };
+}
+
+module.exports = async function handler(req, res) {
+  const { path, q } = parts(req);
+  const method = req.method || 'GET';
+  if (method === 'OPTIONS') return json(res, 204, {});
+  try {
+    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'lamsa' });
+    if (path[0] === 'services' && method === 'GET') {
+      return json(res, 200, { services: await loadServices(), stylists: await loadStylists(), hours: { open: S.OPEN_MIN, close: S.CLOSE_MIN, grid: S.GRID_MIN, buffer: S.BUFFER_MIN, closed_weekday: 5, cancel_hours: S.CANCEL_HOURS } });
+    }
+    if (path[0] === 'availability' && method === 'GET') return json(res, 200, await availability(q.get('date'), parseInt(q.get('service_id'), 10)));
+    if (path[0] === 'agenda' && method === 'GET') return json(res, 200, await agenda(q.get('date')));
+    if (path[0] === 'stats' && method === 'GET') return json(res, 200, await stats());
+    if (path[0] === 'bookings' && method === 'GET') return json(res, 200, { bookings: await myBookings(q.get('phone')) });
+    if (path[0] === 'bookings' && method === 'POST') return json(res, 201, { booking: await createBooking(await readBody(req)) });
+    if (path[0] === 'cancel' && method === 'POST') return json(res, 200, { booking: await cancelBooking(await readBody(req)) });
+    if (path[0] === 'mark' && method === 'POST') return json(res, 200, { booking: await markBooking(await readBody(req)) });
+    return fail(res, 404, 'المسار غير موجود');
+  } catch (e) {
+    const status = e.status || 500;
+    if (status === 500) console.error(e);
+    return fail(res, status, status === 500 ? 'حصل خطأ في السيرفر، جرب تاني' : e.message);
+  }
+};
