@@ -11,6 +11,7 @@ const state = {
   slots: null,
   slotsLoading: false,
   placed: null,
+  pendingSlot: null,
   phone: localStorage.getItem(PHONE_KEY) || '',
   myBookings: null,
   agendaDate: null,
@@ -52,6 +53,14 @@ function prettyDate(dateStr) {
   return dayName(dateStr) + ' ' + d.getUTCDate() + '/' + (d.getUTCDate() ? d.getUTCMonth() + 1 : '');
 }
 function isFriday(dateStr) { return new Date(dateStr + 'T12:00:00Z').getUTCDay() === 5; }
+function nextOpenDay() {
+  const base = new Date(cairoToday() + 'T12:00:00Z');
+  for (let i = 0; i <= 7; i++) {
+    const d = new Date(base.getTime() + i * 86400000).toISOString().slice(0, 10);
+    if (!isFriday(d)) return d;
+  }
+  return cairoToday();
+}
 
 function toast(msg) {
   let el = document.querySelector('.toast');
@@ -108,7 +117,7 @@ function renderBook() {
   }
   const svc = serviceById(state.serviceId);
   const days = nextDays(14);
-  const date = state.date || cairoToday();
+  const date = state.date || nextOpenDay();
   return `<div class="section-title"><h2>حجز ميعاد</h2><span>${svc ? svc.name_ar + ' · ' + svc.duration_min + ' دقيقة' : 'اختار الخدمة'}</span></div>
   <div class="card">
     <label>الخدمة</label>
@@ -123,7 +132,15 @@ function renderBook() {
     ${state.slots && !state.slots.length && !isFriday(date) ? '<div class="empty">مفيش مواعيد فاضية في اليوم ده. جرب يوم تاني.</div>' : ''}
     <div class="slot-grid">${(state.slots || []).map(s => `<button class="slot" data-slot="${s.time}">${s.time}<small>${s.stylists.length} متاح</small></button>`).join('')}</div>
   </div>
-  ${state.error ? `<div class="err">${state.error}</div>` : ''}`;
+  ${state.error ? `<div class="err">${state.error}</div>` : ''}
+  ${state.pendingSlot ? `<div class="card">
+    <div class="section-title"><h2>تأكيد الحجز</h2><span>${prettyDate(date)} · ${state.pendingSlot}</span></div>
+    <label>الاسم</label><input id="bname" placeholder="اسمك">
+    <label>رقم الموبايل</label><input id="bphone" inputmode="numeric" value="${state.phone}" placeholder="01xxxxxxxxx">
+    ${state.error ? `<div class="err">${state.error}</div>` : ''}
+    <button class="primary" id="confirmBook">${state.busy ? 'جاري الحجز…' : 'أكد الحجز · ' + money(svc ? svc.price : 0)}</button>
+    <button class="ghost" id="cancelPending" style="margin-top:8px;width:100%">رجوع</button>
+  </div>` : ''}`;
 }
 
 function renderMine() {
@@ -201,7 +218,11 @@ function bind() {
   document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
     state.date = b.dataset.day; state.slots = null; render(); loadSlots();
   });
-  document.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => bookSlot(b.dataset.slot));
+  document.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { state.pendingSlot = b.dataset.slot; state.error = ''; render(); });
+  const cb = document.getElementById('confirmBook');
+  if (cb) cb.onclick = confirmBooking;
+  const cp = document.getElementById('cancelPending');
+  if (cp) cp.onclick = () => { state.pendingSlot = null; state.error = ''; render(); };
   const nb = document.getElementById('newBooking');
   if (nb) nb.onclick = () => { state.placed = null; state.slots = null; render(); loadSlots(); };
   const ag = document.getElementById('agendaDate');
@@ -232,29 +253,35 @@ async function loadSlots() {
   if (!state.serviceId) return;
   state.slotsLoading = true; render();
   try {
-    const d = await api('availability?date=' + (state.date || cairoToday()) + '&service_id=' + state.serviceId);
+    const d = await api('availability?date=' + (state.date || nextOpenDay()) + '&service_id=' + state.serviceId);
     state.slots = d.slots; state.date = d.date;
   } catch (e) { state.error = e.message; state.slots = []; }
   state.slotsLoading = false; render();
 }
 
 async function bookSlot(time) {
-  const name = prompt('الاسم؟');
-  if (!name) return;
-  const phone = prompt('رقم الموبايل (11 رقم يبدأ ب 01)؟', state.phone);
-  if (!phone) return;
-  state.busy = true; state.error = '';
+  state.pendingSlot = time;
+  render();
+}
+
+async function confirmBooking() {
+  const time = state.pendingSlot;
+  const name = (document.getElementById('bname') || {}).value || '';
+  const phone = ((document.getElementById('bphone') || {}).value || '').trim();
+  if (name.trim().length < 2) { state.error = 'اكتب الاسم'; render(); return; }
+  if (!/^01\d{9}$/.test(phone)) { state.error = 'رقم موبايل مصري غير صحيح (11 رقم يبدأ ب 01)'; render(); return; }
+  state.busy = true; state.error = ''; render();
   try {
     const { booking } = await api('bookings', {
       method: 'POST',
-      body: JSON.stringify({ service_id: state.serviceId, stylist_id: 'any', date: state.date || cairoToday(), time, customer_name: name, phone })
+      body: JSON.stringify({ service_id: state.serviceId, stylist_id: 'any', date: state.date || nextOpenDay(), time, customer_name: name.trim(), phone })
     });
     state.phone = phone; localStorage.setItem(PHONE_KEY, phone);
-    state.placed = booking; state.slots = null; state.busy = false;
+    state.placed = booking; state.slots = null; state.busy = false; state.pendingSlot = null;
     render();
   } catch (e) {
     state.busy = false; state.error = e.message; render();
-    if (/اتحجز/.test(e.message)) loadSlots();
+    if (/اتحجز/.test(e.message)) { state.pendingSlot = null; loadSlots(); }
   }
 }
 
@@ -286,7 +313,7 @@ async function boot() {
     const d = await api('services');
     state.services = d.services; state.stylists = d.stylists; state.hours = d.hours;
     state.serviceId = state.services[0].id;
-    state.date = cairoToday();
+    state.date = nextOpenDay();
   } catch (e) {
     app.innerHTML = '<div class="empty">تعذر تحميل الخدمات: ' + e.message + '</div>';
     return;
