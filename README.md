@@ -11,7 +11,7 @@
 - **Double booking is impossible.** A booking runs in a transaction that locks the stylist rows, re-checks the overlap, and inserts; a second request for the same stylist and slot gets HTTP 409 with a message. The end-to-end script proves it against the live API.
 - **Bookings are rows in PostgreSQL** (`bookings`) with a sequence id (`LM-YYMMDD-0001`), a real status machine (`booked → done | cancelled | no_show`), and the cancellation rule enforced on the server (free until 2 hours before the start, phone must match).
 - **Reports are SQL aggregates**: today's active bookings, expected revenue, cancellations, no-shows, utilisation per stylist (booked minutes ÷ open minutes), next 7 days, top services over 30 days.
-- Service list and prices are the salon's own price list; the salon is a demo brand, the schedule rules and the booking data are real.
+- Service list and prices are the salon's own price list; the salon is a fictional brand, the schedule rules and the booking data are real.
 
 ## Stack
 
