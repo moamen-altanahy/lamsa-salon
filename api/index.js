@@ -1,23 +1,44 @@
 const { query, getPool } = require('../lib/db');
 const S = require('../lib/schedule');
+const H = require('../lib/hardening');
+const A = require('../lib/analytics');
 
-function json(res, status, body) {
+function json(res, status, body, extra) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  if (extra) for (const [k, v] of Object.entries(extra)) res.setHeader(k, v);
   res.end(JSON.stringify(body));
+}
+
+// The service list and opening hours barely change, so the browser revalidates it
+// instead of downloading it on every visit.
+const CACHEABLE = 'public, max-age=60, stale-while-revalidate=300';
+function cachedJson(req, res, payload) {
+  const body = JSON.stringify(payload);
+  const tag = H.etag(body);
+  const inm = String((req && req.headers && (req.headers['if-none-match'] || req.headers['If-None-Match'])) || '');
+  if (inm && inm.split(',').map((x) => x.trim()).includes(tag)) {
+    res.statusCode = 304;
+    res.setHeader('ETag', tag);
+    res.setHeader('Cache-Control', CACHEABLE);
+    res.end();
+    return;
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('ETag', tag);
+  res.setHeader('Cache-Control', CACHEABLE);
+  res.end(body);
 }
 function fail(res, status, message) { json(res, status, { error: message }); }
 function bad(message) { return Object.assign(new Error(message), { status: 400 }); }
 
 async function readBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const raw = Buffer.concat(chunks).toString('utf8');
+  const type = String((req.headers && (req.headers['content-type'] || req.headers['Content-Type'])) || '');
+  if (!/^application\/json\b/i.test(type)) throw Object.assign(new Error('لازم الطلب يتبعت JSON'), { status: 415 });
+  const raw = await H.readBodyLimited(req, H.MAX_BODY_BYTES);
   if (!raw) return {};
   try { return JSON.parse(raw); } catch (e) { throw bad('JSON غير صحيح'); }
 }
@@ -171,58 +192,77 @@ async function agenda(date) {
      WHERE b.booking_date = $1 ORDER BY b.start_min, b.stylist_id`, [d]);
   const stylists = await loadStylists();
   const bookings = await bookingsForDate(d);
+  const u = A.groupUtilization(bookings, stylists.map(s => s.id), d);
   return {
     date: d,
     open: S.isOpenDay(d),
-    stylists: stylists.map(s => ({
-      ...s,
-      utilization: S.utilization(bookings.filter(b => b.stylist_id === s.id), [s.id], d)
-    })),
+    stylists: stylists.map(s => ({ ...s, utilization: u.byStylist[s.id] || 0 })),
     bookings: rows.map(r => ({ ...r, time: S.fmt(r.start_min), end_time: S.fmt(r.end_min), price: Number(r.price) }))
   };
 }
 
 async function stats() {
   const now = cairoNow();
-  const { rows: [today] } = await query(
-    `SELECT COUNT(*) FILTER (WHERE status = 'booked')::int AS booked,
-            COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
-            COUNT(*) FILTER (WHERE status = 'no_show')::int AS no_show,
-            COUNT(*) FILTER (WHERE status = 'done')::int AS done,
-            COALESCE(SUM(price) FILTER (WHERE status IN ('booked','done')), 0)::numeric(12,2) AS expected_revenue
-     FROM bookings WHERE booking_date = $1`, [now.date]);
   const stylists = await loadStylists();
-  const bookings = await bookingsForDate(now.date);
-  const { rows: week } = await query(
-    `SELECT to_char(booking_date, 'MM-DD') AS day, COUNT(*)::int AS bookings, COALESCE(SUM(price),0)::numeric(12,2) AS revenue
-     FROM bookings WHERE booking_date >= $1::date AND booking_date < $1::date + interval '7 days' AND status IN ('booked','done')
-     GROUP BY 1 ORDER BY 1`, [now.date]);
-  const { rows: top } = await query(
-    `SELECT s.name_ar AS name, COUNT(*)::int AS bookings, COALESCE(SUM(b.price),0)::numeric(12,2) AS revenue
-     FROM bookings b JOIN services s ON s.id = b.service_id
-     WHERE b.booking_date >= $1::date - interval '30 days' AND b.status IN ('booked','done')
-     GROUP BY 1 ORDER BY bookings DESC LIMIT 5`, [now.date]);
+  const stylistIds = stylists.map(s => s.id);
+  // Four independent reads go out together instead of one after another.
+  const [todayQ, weekQ, topQ, dayBookings] = await Promise.all([
+    query(
+      `SELECT COUNT(*) FILTER (WHERE status = 'booked')::int AS booked,
+              COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+              COUNT(*) FILTER (WHERE status = 'no_show')::int AS no_show,
+              COUNT(*) FILTER (WHERE status = 'done')::int AS done,
+              COALESCE(SUM(price) FILTER (WHERE status IN ('booked','done')), 0)::numeric(12,2) AS expected_revenue
+       FROM bookings WHERE booking_date = $1`, [now.date]),
+    query(
+      `SELECT to_char(booking_date, 'MM-DD') AS day, COUNT(*)::int AS bookings, COALESCE(SUM(price),0)::numeric(12,2) AS revenue
+       FROM bookings WHERE booking_date >= $1::date AND booking_date < $1::date + interval '7 days' AND status IN ('booked','done')
+       GROUP BY 1 ORDER BY 1`, [now.date]),
+    query(
+      `SELECT s.name_ar AS name, COUNT(*)::int AS bookings, COALESCE(SUM(b.price),0)::numeric(12,2) AS revenue
+       FROM bookings b JOIN services s ON s.id = b.service_id
+       WHERE b.booking_date >= $1::date - interval '30 days' AND b.status IN ('booked','done')
+       GROUP BY 1 ORDER BY bookings DESC LIMIT 5`, [now.date]),
+    bookingsForDate(now.date),
+  ]);
+  const u = A.groupUtilization(dayBookings, stylistIds, now.date);
   return {
     date: now.date,
-    today,
-    utilization: S.utilization(bookings, stylists.map(s => s.id), now.date),
-    stylists: stylists.map(s => ({ name: s.name_ar, utilization: S.utilization(bookings.filter(b => b.stylist_id === s.id), [s.id], now.date) })),
-    week, top
+    today: todayQ.rows[0],
+    utilization: u.total,
+    stylists: stylists.map(s => ({ name: s.name_ar, utilization: u.byStylist[s.id] || 0 })),
+    week: weekQ.rows,
+    top: topQ.rows
   };
 }
 
+const writeLimiter = new H.WindowLimiter(12, 60 * 1000);
+const STAFF_ROUTES = ['agenda', 'stats', 'mark'];
+
 module.exports = async function handler(req, res) {
+  const rid = H.requestId(req);
+  H.applyHeaders(res, req, rid);
   const { path, q } = parts(req);
   const method = req.method || 'GET';
   if (method === 'OPTIONS') return json(res, 204, {});
   try {
-    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'lamsa' });
+    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'lamsa', request_id: rid });
+    if (method === 'POST') {
+      const gate = writeLimiter.check(H.clientKey(req));
+      if (!gate.ok) {
+        res.setHeader('Retry-After', String(gate.retryAfter));
+        return fail(res, 429, 'عدد المحاولات كبير، استنى ' + gate.retryAfter + ' ثانية وجرب تاني');
+      }
+    }
+    if (STAFF_ROUTES.includes(path[0]) && !H.isStaff(req, q)) {
+      return fail(res, 401, 'محتاج مفتاح الكوافير (X-Staff-Key)');
+    }
     if (path[0] === 'services' && method === 'GET') {
-      return json(res, 200, { services: await loadServices(), stylists: await loadStylists(), hours: { open: S.OPEN_MIN, close: S.CLOSE_MIN, grid: S.GRID_MIN, buffer: S.BUFFER_MIN, closed_weekday: 5, cancel_hours: S.CANCEL_HOURS } });
+      return cachedJson(req, res, { services: await loadServices(), stylists: await loadStylists(), hours: { open: S.OPEN_MIN, close: S.CLOSE_MIN, grid: S.GRID_MIN, buffer: S.BUFFER_MIN, closed_weekday: 5, cancel_hours: S.CANCEL_HOURS } });
     }
     if (path[0] === 'availability' && method === 'GET') return json(res, 200, await availability(q.get('date'), parseInt(q.get('service_id'), 10)));
     if (path[0] === 'agenda' && method === 'GET') return json(res, 200, await agenda(q.get('date')));
-    if (path[0] === 'stats' && method === 'GET') return json(res, 200, await stats());
+    if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
     if (path[0] === 'bookings' && method === 'GET') return json(res, 200, { bookings: await myBookings(q.get('phone')) });
     if (path[0] === 'bookings' && method === 'POST') return json(res, 201, { booking: await createBooking(await readBody(req)) });
     if (path[0] === 'cancel' && method === 'POST') return json(res, 200, { booking: await cancelBooking(await readBody(req)) });
@@ -230,7 +270,10 @@ module.exports = async function handler(req, res) {
     return fail(res, 404, 'المسار غير موجود');
   } catch (e) {
     const status = e.status || 500;
-    if (status === 500) console.error(e);
-    return fail(res, status, status === 500 ? 'حصل خطأ في السيرفر، جرب تاني' : e.message);
+    if (status === 500) {
+      console.error('[' + rid + '] ' + method + ' ' + (req.url || '') + ' ' + ((e && e.stack) || e));
+      return fail(res, 500, 'حصل خطأ في السيرفر، جرب تاني (رقم الطلب: ' + rid + ')');
+    }
+    return fail(res, status, e.message);
   }
 };

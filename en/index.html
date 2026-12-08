@@ -34,5 +34,47 @@
   <p>Available times are computed on the server from the opening hours, each service's duration and the bookings stored in PostgreSQL · prices are the salon's own price list · cancellation is free up to two hours before the appointment.</p>
 </footer>
 <script src="ui.js"></script>
+<script id="upgrade-badge">(function(){
+if (window.__upgradeBadgeLoaded) return; window.__upgradeBadgeLoaded = true;
+var CFG = {"title": "Lamsa salon booking - v2", "sub": "Appointments, cancellations and daily numbers. 26 automated tests, up from 9.", "tests": 26, "axes": [{"title": "Error handling", "points": ["Every failure comes back in one shape with a request id, and a server error now shows that id on screen so a support call can be traced to one log line.", "A booking form bigger than 8 KB is refused with 413 before it is buffered, instead of being read into memory.", "A write that does not announce JSON is refused with 415, and a broken JSON body still answers 400 with an Arabic message.", "Uncaught server errors are logged with the request id, the method and the path."]}, {"title": "Permissions and security", "points": ["CORS was open to every origin on endpoints that create and cancel bookings; it now answers only its own deployment, localhost and the portfolio domain.", "Writes are rate limited to 12 per minute per client with a Retry-After, so a script cannot fill the day with fake bookings.", "The staff screens (daily agenda, numbers, marking a booking done or a no-show) accept an X-Staff-Key; setting LAMSA_ADMIN_KEY switches the check on, and the key is compared in constant time.", "Security headers on every response: nosniff, no-referrer, frame denial, HSTS, and a CSP for the page."]}, {"title": "Performance with larger data", "points": ["Daily utilisation was recomputed per stylist over the whole day of bookings; it is now one pass that produces every stylist and the day total, so a busy day no longer multiplies the work.", "The four reads behind the daily report go out together instead of one after another, cutting the wall time of the screen.", "The service list and opening hours are sent with an ETag and a short cache, so a returning visit gets a 304 instead of the payload.", "?section= on the daily numbers returns just the part a screen needs."]}, {"title": "Reliable tests", "points": ["9 tests before, 26 now: headers, request ids, CORS, 413, 415, the rate limit and its Retry-After, the staff key in all three states, section picking and cache tags.", "The single-pass utilisation is asserted equal to the per-stylist calculation it replaces, on a mixed day with cancellations and a booking on an unknown stylist.", "Every test runs against fake request and response objects, so the suite needs no database and finishes in under a second."]}], "meta": "Node 22 on Vercel · PostgreSQL · prices and slots come from the server, not the page"};
+var host = document.createElement('div');
+host.setAttribute('data-upgrade-badge','1');
+host.style.cssText = 'position:fixed;z-index:2147483000;inset-inline-start:12px;bottom:78px;';
+var root = host.attachShadow({mode:'open'});
+var css = ''
++'*{box-sizing:border-box;font-family:inherit}'
++'.pill{display:inline-flex;align-items:center;gap:6px;background:#0f766e;color:#fff;border:0;border-radius:999px;padding:7px 12px;font:600 12px/1 "Segoe UI",Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.18);opacity:.92}'
++'.pill:hover,.pill:focus-visible{opacity:1;outline:2px solid #fff;outline-offset:2px}'
++'.pill .dot{width:6px;height:6px;border-radius:50%;background:#5eead4}'
++'.wrap{position:fixed;inset:0;background:rgba(10,20,25,.45);display:none}'
++'.wrap[data-open="1"]{display:block}'
++'.panel{position:fixed;inset-inline:0;bottom:0;max-height:78vh;overflow:auto;background:#fff;color:#14232b;border-radius:14px 14px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 30px rgba(0,0,0,.25);font:14px/1.6 "Segoe UI",Tahoma,Arial,sans-serif;direction:ltr;text-align:left}'
++'.panel h4{margin:0 0 2px;font-size:15px}'
++'.panel .sub{color:#52636d;font-size:12px;margin:0 0 10px}'
++'.panel .axis{border-top:1px solid #e6edf1;padding:9px 0 4px}'
++'.panel .axis b{display:block;font-size:13px;color:#0f766e;margin-bottom:2px}'
++'.panel ul{margin:2px 0 0;padding-inline-start:18px;font-size:12.5px;color:#243642}'
++'.panel li{margin:2px 0}'
++'.panel .close{position:absolute;inset-inline-end:12px;top:12px;background:#eef3f6;border:0;border-radius:8px;width:30px;height:30px;font-size:16px;line-height:1;cursor:pointer;color:#14232b}'
++'.panel .meta{margin-top:10px;font-size:11.5px;color:#52636d}'
++'@media(min-width:640px){.panel{inset-inline:auto;inset-inline-start:50%;transform:translateX(-50%);width:min(560px,92vw);border-radius:14px;bottom:16px}}';
+var style = document.createElement('style'); style.textContent = css;
+var btn = document.createElement('button');
+btn.className='pill'; btn.type='button';
+btn.setAttribute('aria-haspopup','dialog');
+btn.innerHTML = '<span class="dot"></span>v2 &middot; '+CFG.tests+' tests &middot; what changed';
+var wrap = document.createElement('div'); wrap.className='wrap';
+var panel = document.createElement('div'); panel.className='panel'; panel.setAttribute('role','dialog'); panel.setAttribute('aria-modal','true');
+var axes = CFG.axes.map(function(a){ return '<div class="axis"><b>'+a.title+'</b><ul>'+a.points.map(function(p){return '<li>'+p+'</li>';}).join('')+'</ul></div>'; }).join('');
+panel.innerHTML = '<button class="close" aria-label="Close">&times;</button><h4>'+CFG.title+'</h4><p class="sub">'+CFG.sub+'</p>'+axes+'<p class="meta">'+CFG.meta+'</p>';
+wrap.appendChild(panel); root.appendChild(style); root.appendChild(btn); root.appendChild(wrap);
+function open(){ wrap.setAttribute('data-open','1'); panel.querySelector('.close').focus(); }
+function close(){ wrap.removeAttribute('data-open'); btn.focus(); }
+btn.addEventListener('click', open);
+panel.querySelector('.close').addEventListener('click', close);
+wrap.addEventListener('click', function(e){ if (e.target === wrap) close(); });
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && wrap.getAttribute('data-open') === '1') close(); });
+(document.body || document.documentElement).appendChild(host);
+})();</script>
 </body>
 </html>
