@@ -35,6 +35,10 @@
     {
       "source": "/status",
       "destination": "/api/status-page"
+    },
+    {
+      "source": "/demo",
+      "destination": "/api/demo-page"
     }
   ]
 }
