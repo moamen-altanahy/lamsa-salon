@@ -9,7 +9,9 @@ const CFG = {
   live: 'https://lamsa-salon-delta.vercel.app',
   staging: process.env.STAGING_URL || '',
   audit: { text: 'staff key on the agenda, reports and booking-status routes, write rate limit, booking rules in the database', evidence: 'https://github.com/moamen-altanahy/lamsa-salon/blob/main/lib/hardening.js' },
-  seedQuery: 'select count(*)::int as n from bookings',
+  // the seeded catalogue is the services and the stylists; counting bookings alone reads zero
+  // on a freshly seeded database, which understates what is actually there
+  seedQuery: 'select ((select count(*) from services) + (select count(*) from stylists))::int as n',
 };
 
 module.exports = async (req, res) => {
