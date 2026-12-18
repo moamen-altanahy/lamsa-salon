@@ -256,7 +256,7 @@ async function health(res, rid) {
   const ok = Object.values(checks).every((c) => c.ok);
   return json(res, ok ? 200 : 503, {
     ok, status: ok ? 'ok' : 'degraded', app: APP_NAME, version: APP_VERSION,
-    commit: process.env.GIT_COMMIT || 'dev',
+    commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT || 'dev',
     uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
     checks, request_id: rid,
   });
@@ -279,7 +279,7 @@ async function opsStatus(res, rid) {
       health: db.ok ? 'ok' : 'degraded',
       dbMs: db.ms,
       uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
-      commit: process.env.GIT_COMMIT || 'dev',
+      commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT || 'dev',
       region: process.env.VERCEL_REGION || null,
       request_id: rid,
     },
