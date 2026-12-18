@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app_pass
+          POSTGRES_DB: app_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://app:app_pass@127.0.0.1:5432/app_db
+      NODE_ENV: test
+      APP_VERSION: '1.2.0'
+      GIT_COMMIT: ${{ github.sha }}
+      THROTTLE_LIMIT: '10'
+      THROTTLE_TTL_MS: '60000'
+      LAMSA_ADMIN_KEY: 'ci_staff_key_not_real'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Unit tests with coverage
+        run: |
+          npx c8 --reporter=json-summary --reporter=text node --test tests/*.test.js > test.log 2>&1 || { tail -60 test.log; exit 1; }
+          tail -25 test.log
+      - name: Database schema and seed data
+        run: |
+          npm run db:init
+          npm run db:seed
+      - name: Start the app
+        run: |
+          node server.js > /tmp/app.log 2>&1 &
+          for i in $(seq 1 45); do
+            curl -sf http://127.0.0.1:3114/api/health > /dev/null && exit 0
+            sleep 2
+          done
+          echo "app did not become healthy"; tail -60 /tmp/app.log; exit 1
+      - name: End-to-end suite against the running app
+        run: node tests/api.e2e.mjs http://127.0.0.1:3114 2>&1 | tee e2e.log
+      - name: Load test (p95 budget 2000 ms)
+        env:
+          LOAD_URL: http://127.0.0.1:3114/api/services
+          LOAD_REQUESTS: '200'
+          LOAD_CONCURRENCY: '10'
+          LOAD_OUT: load-results.json
+        run: node scripts/load-test.mjs
+      - name: Backup and restore drill
+        env:
+          DRILL_TABLES: 'stylists,services,bookings'
+          DRILL_OUT: drill.json
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+          node scripts/backup-restore-drill.mjs | tee drill.json
+      - name: Status numbers from this run
+        run: |
+          node scripts/status-report.mjs \
+            --coverage coverage/coverage-summary.json \
+            --node-test-log test.log \
+            --load load-results.json \
+            --e2e-log e2e.log \
+            --whats-new docs/whats-new.json \
+            --out status.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-and-results
+          path: |
+            coverage
+            test.log
+            e2e.log
+            load-results.json
+            drill.json
+            status.json
+      - name: Commit the status file so the deployment shows this run
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          git config user.name "ci-status"
+          git config user.email "ci-status@users.noreply.github.com"
+          git add status.json
+          git diff --staged --quiet || git commit -m "chore(status): numbers from run ${{ github.run_id }} [skip ci]"
+          git push

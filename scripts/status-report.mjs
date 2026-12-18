@@ -1,0 +1,77 @@
+// Turns the real test, coverage and load output into the file the Status page reads.
+// Nothing here is typed by hand: every number comes from a runner or is left at zero.
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+
+const arg = (name, fallback) => {
+    const i = process.argv.indexOf(`--${name}`);
+    return i > -1 ? process.argv[i + 1] : fallback;
+};
+const readJson = (path) => (path && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null);
+
+const coverage = readJson(arg('coverage', 'coverage/coverage-summary.json'));
+const jest = readJson(arg('jest', 'test-results.json'));
+const nodeTestLog = arg('node-test-log', null);
+const load = readJson(arg('load', 'load-results.json'));
+const e2eLog = arg('e2e-log', null);
+const out = arg('out', 'src/status/status.generated.ts');
+const whatsNewPath = arg('whats-new', 'docs/whats-new.json');
+
+let e2ePassed = 0;
+let e2eFailed = 0;
+if (e2eLog && existsSync(e2eLog)) {
+    const m = readFileSync(e2eLog, 'utf8').match(/RESULT:\s*(\d+)\s*passed,\s*(\d+)\s*failed/);
+    if (m) {
+        e2ePassed = Number(m[1]);
+        e2eFailed = Number(m[2]);
+    }
+}
+
+// node --test prints a summary block: "# pass 12" / "# fail 0" (or the same with a leading info glyph).
+function nodeTestCounts(path) {
+    if (!path || !existsSync(path)) return null;
+    const text = readFileSync(path, 'utf8');
+    const pass = text.match(/^[^\n]*[#\u2139]?\s*pass (\d+)\s*$/m);
+    const fail = text.match(/^[^\n]*[#\u2139]?\s*fail (\d+)\s*$/m);
+    if (!pass) return null;
+    return { passed: Number(pass[1]), failed: fail ? Number(fail[1]) : 0 };
+}
+const fromNode = nodeTestCounts(nodeTestLog);
+const unit = fromNode ? fromNode.passed : (jest?.numPassedTests ?? 0);
+const unitFailed = fromNode ? fromNode.failed : (jest?.numFailedTests ?? 0);
+const total = unit + e2ePassed;
+const whatsNew = readJson(whatsNewPath)?.items ?? [];
+
+const status = {
+    generated: true,
+    generatedAt: new Date().toISOString(),
+    commit: process.env.GITHUB_SHA || 'local',
+    branch: process.env.GITHUB_REF_NAME || 'local',
+    runId: process.env.GITHUB_RUN_ID || null,
+    runUrl: process.env.GITHUB_RUN_ID
+        ? `${process.env.GITHUB_SERVER_URL || 'https://github.com'}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+        : null,
+    tests: {
+        unit,
+        integration: 0,
+        e2e: e2ePassed,
+        total,
+        passed: unit + e2ePassed,
+        failed: unitFailed + e2eFailed,
+    },
+    coverage: {
+        statements: coverage?.total?.statements?.pct ?? 0,
+        branches: coverage?.total?.branches?.pct ?? 0,
+        functions: coverage?.total?.functions?.pct ?? 0,
+        lines: coverage?.total?.lines?.pct ?? 0,
+    },
+    load: {
+        p95Ms: load?.p95Ms ?? null,
+        requests: load?.requests ?? 0,
+        errors: load?.errors ?? 0,
+    },
+    whatsNew,
+};
+
+// A plain JSON file: the API serves it and the status page reads it. Never typed by hand.
+writeFileSync(out, JSON.stringify(status, null, 2) + '\n');
+console.log(`status written to ${out}: ${total} tests, coverage lines ${status.coverage.lines}%`);

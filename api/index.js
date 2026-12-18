@@ -1,6 +1,13 @@
 const { query, getPool } = require('../lib/db');
 const S = require('../lib/schedule');
 const H = require('../lib/hardening');
+const O = require('../lib/observability');
+
+// Values the health and status answers report, so a run can be tied to a commit.
+const APP_NAME = 'lamsa';
+const APP_VERSION = process.env.APP_VERSION || '1.2.0';
+const STARTED_AT = Date.now();
+
 const A = require('../lib/analytics');
 
 function json(res, status, body, extra) {
@@ -236,17 +243,59 @@ async function stats() {
   };
 }
 
-const writeLimiter = new H.WindowLimiter(12, 60 * 1000);
+const writeLimiter = new H.WindowLimiter(Number(process.env.THROTTLE_LIMIT || 12), Number(process.env.THROTTLE_TTL_MS || 60 * 1000));
 const STAFF_ROUTES = ['agenda', 'stats', 'mark'];
 
-module.exports = async function handler(req, res) {
+
+// Readiness: the database is checked on every call, so a green dot means the dependency answers.
+async function health(res, rid) {
+  const checks = {};
+  const t = Date.now();
+  try { await query('select 1'); checks.db = { ok: true, ms: Date.now() - t }; }
+  catch (e) { checks.db = { ok: false, ms: Date.now() - t, error: String((e && e.message) || e).slice(0, 160) }; }
+  const ok = Object.values(checks).every((c) => c.ok);
+  return json(res, ok ? 200 : 503, {
+    ok, status: ok ? 'ok' : 'degraded', app: APP_NAME, version: APP_VERSION,
+    commit: process.env.GIT_COMMIT || 'dev',
+    uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
+    checks, request_id: rid,
+  });
+}
+
+// The numbers on /status come from status.json, which CI writes from the run's own output.
+function ciStatus() {
+  try { return require('../status.json'); } catch (e) { return { generated: false, note: 'written by CI, never by hand' }; }
+}
+
+async function opsStatus(res, rid) {
+  const t = Date.now();
+  let db = { ok: true, ms: null };
+  try { await query('select 1'); db = { ok: true, ms: Date.now() - t }; }
+  catch (e) { db = { ok: false, ms: Date.now() - t, error: String((e && e.message) || e).slice(0, 160) }; }
+  return json(res, 200, {
+    ci: ciStatus(),
+    live: {
+      checkedAt: new Date().toISOString(),
+      health: db.ok ? 'ok' : 'degraded',
+      dbMs: db.ms,
+      uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
+      commit: process.env.GIT_COMMIT || 'dev',
+      region: process.env.VERCEL_REGION || null,
+      request_id: rid,
+    },
+  });
+}
+
+async function handle(req, res) {
   const rid = H.requestId(req);
   H.applyHeaders(res, req, rid);
   const { path, q } = parts(req);
   const method = req.method || 'GET';
   if (method === 'OPTIONS') return json(res, 204, {});
   try {
-    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'lamsa', request_id: rid });
+    if (!path.length) return json(res, 200, { ok: true, app: APP_NAME, version: APP_VERSION, request_id: rid });
+    if (path[0] === 'health') return health(res, rid);
+    if (path[0] === 'ops') return opsStatus(res, rid);
     if (method === 'POST') {
       const gate = writeLimiter.check(H.clientKey(req));
       if (!gate.ok) {
@@ -276,4 +325,14 @@ module.exports = async function handler(req, res) {
     }
     return fail(res, status, e.message);
   }
+};
+
+// One place that opens and closes every request: the access log line carries the same
+// request id the response returns, so a slow call and a user's error report join up.
+module.exports = async function handler(req, res) {
+  const startedAt = process.hrtime.bigint();
+  const rid = H.requestId(req);
+  if (!req.headers['x-request-id']) req.headers['x-request-id'] = rid;
+  if (typeof res.on === 'function') res.on('finish', () => O.accessLog(req, res, rid, startedAt));
+  return handle(req, res);
 };

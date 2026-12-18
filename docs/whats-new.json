@@ -1,0 +1,10 @@
+{
+  "items": [
+    "CI: every push runs the test suite with coverage and writes the numbers on this page",
+    "Health endpoint that checks the database and answers 503 when it is down",
+    "Status page showing the real test count, coverage, last run and measured response time",
+    "Structured JSON logs: one line per request, carrying the request id the response returns",
+    "Rate limits read from configuration, so the suite and production use the same code",
+    "Docs: architecture, decisions, runbook and case study"
+  ]
+}
