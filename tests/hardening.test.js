@@ -16,7 +16,8 @@ function fakeRes() {
 }
 
 function fakeReq(over) {
-  return Object.assign({ method: 'GET', url: '/', headers: {}, socket: { remoteAddress: '10.0.0.1' } }, over || {});
+  // the root now serves the page, so the header tests ask a JSON route instead
+  return Object.assign({ method: 'GET', url: '/api/health', headers: {}, socket: { remoteAddress: '10.0.0.1' } }, over || {});
 }
 
 function streamReq(chunks, over) {
@@ -28,7 +29,8 @@ function streamReq(chunks, over) {
 test('every response carries the security headers and a request id', async () => {
   const res = fakeRes();
   await handler(fakeReq(), res);
-  assert.equal(res.statusCode, 200);
+  // health answers 200 with a database and 503 without one; either way the headers and the id are there
+  assert.equal(res.statusCode, res.body.ok ? 200 : 503);
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
   assert.equal(res.headers['x-frame-options'], 'DENY');
   assert.equal(res.headers['referrer-policy'], 'no-referrer');

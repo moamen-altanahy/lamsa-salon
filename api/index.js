@@ -11,6 +11,39 @@ const STARTED_AT = Date.now();
 
 const A = require('../lib/analytics');
 
+
+// The staging project's framework preset serves no static files, so the function answers the page
+// and its two assets itself. Without this the site root is a 404 while the API looks healthy.
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+  '/ui.js': ['ui.js', 'application/javascript; charset=utf-8'],
+};
+const staticCache = {};
+function serveStatic(pathname, res) {
+  const entry = STATIC[pathname];
+  if (!entry) return false;
+  const [file, type] = entry;
+  let body;
+  try {
+    if (!staticCache[file]) {
+      staticCache[file] = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', file));
+    }
+    body = staticCache[file];
+  } catch (e) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('static file missing: ' + file);
+    return true;
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', type);
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.end(body);
+  return true;
+}
+
 function json(res, status, body, extra) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -303,6 +336,10 @@ async function opsStatus(res, rid) {
 }
 
 async function handle(req, res) {
+  {
+    const url0 = new URL(req.url, 'http://localhost');
+    if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(url0.pathname, res)) return;
+  }
   const rid = H.requestId(req);
   H.applyHeaders(res, req, rid);
   const { path, q } = parts(req);
