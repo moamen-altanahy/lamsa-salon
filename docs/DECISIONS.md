@@ -50,3 +50,12 @@ agent and request id; the status page shows the count.
 - In-process rate limiter: per warm instance, not global.
 - No managed database backups: the restore drill plus a scheduled export is the backup story.
 - Cold starts on the serverless host: the p95 includes them, and it is reported as measured.
+
+## Two findings that do not apply here, and why
+
+- **A host allowlist for the staging hostname.** Django and Flask validate the `Host` header; this
+  service does not. It is FastAPI, which accepts any host and is protected by the platform's routing
+  and the security headers this project sets, so there is no `ALLOWED_HOSTS` to extend. If a host
+  check is ever added, the staging hostname has to be in it.
+- **Setting the seed account's password on every run.** This project has no user accounts and no
+  passwords, so there is no seed account that could silently become unusable.
