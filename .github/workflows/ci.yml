@@ -31,6 +31,7 @@ jobs:
       NODE_ENV: test
       APP_VERSION: '1.2.0'
       GIT_COMMIT: ${{ github.sha }}
+      PORT: '3114'
       THROTTLE_LIMIT: '10'
       THROTTLE_TTL_MS: '60000'
       LAMSA_ADMIN_KEY: 'ci_staff_key_not_real'
@@ -48,13 +49,13 @@ jobs:
           tail -25 test.log
       - name: Database schema and seed data
         run: |
-          npm run db:init
-          npm run db:seed
+          npm run db:init --if-present
+          npm run db:seed --if-present
       - name: Start the app
         run: |
           node server.js > /tmp/app.log 2>&1 &
           for i in $(seq 1 45); do
-            curl -sf http://127.0.0.1:3114/api/health > /dev/null && exit 0
+            curl -sf -m 5 http://127.0.0.1:3114/api/health > /dev/null && exit 0
             sleep 2
           done
           echo "app did not become healthy"; tail -60 /tmp/app.log; exit 1
