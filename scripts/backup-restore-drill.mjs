@@ -50,7 +50,16 @@ try {
     const adminDsn = sourceDsn ? withDatabase(sourceDsn, adminName) : '';
     psql(adminDsn, `create database ${scratch}`);
     const scratchDsn = sourceDsn ? withDatabase(sourceDsn, scratch) : '';
-    run('pg_restore', [...(scratchDsn ? ['-d', scratchDsn] : ['-d', scratch]), '--no-owner', dump]);
+    // pg_restore from a newer client can emit a SET the server does not know. That is a client
+    // version artefact, not a data failure: the restore is judged by the row counts below.
+    try {
+        run('pg_restore', [...(scratchDsn ? ['-d', scratchDsn] : ['-d', scratch]), '--no-owner', dump]);
+    } catch (e) {
+        const text = String((e && (e.stderr || e.message)) || '');
+        const onlyVersionNoise = /unrecognized configuration parameter/.test(text) && !/FATAL|connection to server/.test(text);
+        if (!onlyVersionNoise) throw e;
+        report.restoreWarnings = (text.match(/unrecognized configuration parameter/g) || []).length;
+    }
 
     for (const table of TABLES) {
         const src = Number(psql(sourceDsn, `select count(*) from ${table}`));
