@@ -70,7 +70,7 @@
       var h = document.getElementById('health');
       h.innerHTML = '<span class="dot ' + (healthy ? 'ok' : 'bad') + '"></span>' + (healthy ? 'OK' : 'Degraded');
       document.getElementById('tests').textContent = (ci.tests && ci.tests.total) || 0;
-      document.getElementById('coverage').textContent = ((ci.coverage && ci.coverage.lines) || 0) + '%';
+      document.getElementById('coverage').textContent = (Math.round(((ci.coverage && ci.coverage.lines) || 0) * 10) / 10) + '%';
       document.getElementById('p95').textContent = ((ci.load && ci.load.p95Ms) || 0) + ' ms';
       document.getElementById('live').textContent =
         'Round trip ' + roundTrip + ' ms · database check ' + (live.dbMs == null ? 'n/a' : live.dbMs + ' ms') +
