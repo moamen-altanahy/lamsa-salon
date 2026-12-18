@@ -33,6 +33,14 @@
   ],
   "rewrites": [
     {
+      "source": "/api/ops/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/audit",
+      "destination": "/api/index"
+    },
+    {
       "source": "/ui.js",
       "destination": "/api/index"
     },
