@@ -32,8 +32,8 @@ jobs:
       APP_VERSION: '1.2.0'
       GIT_COMMIT: ${{ github.sha }}
       PORT: '3114'
-      THROTTLE_LIMIT: '10'
-      BOOKING_THROTTLE_LIMIT: '5'
+      THROTTLE_LIMIT: '20'
+      BOOKING_THROTTLE_LIMIT: '8'
       AUTH_SECRET: ci_secret_not_a_real_one
       THROTTLE_TTL_MS: '60000'
       LAMSA_ADMIN_KEY: 'ci_staff_key_not_real'
@@ -79,7 +79,10 @@ jobs:
         run: |
           set -eo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client
+          # the dump must come from the same major version as the server, or pg_restore
+          # chokes on a setting the older server does not know
+          sudo apt-get install -y -qq postgresql-client-16 || sudo apt-get install -y -qq postgresql-client
+          export PATH=/usr/lib/postgresql/16/bin:$PATH
           node scripts/backup-restore-drill.mjs | tee drill.json
       - name: Status numbers from this run
         run: |
