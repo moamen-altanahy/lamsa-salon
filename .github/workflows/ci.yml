@@ -90,6 +90,7 @@ jobs:
             --coverage coverage/coverage-summary.json \
             --node-test-log test.log \
             --load load-results.json \
+            --drill drill.json \
             --e2e-log e2e.log \
             --whats-new docs/whats-new.json \
             --out status.json
