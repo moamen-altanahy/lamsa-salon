@@ -30,6 +30,7 @@ let date;
 let slot;
 let bookingId;
 let ownerToken;
+let bookedStylistId;
 
 await test('health answers 200 with the database check', async () => {
   const r = await call('/api/health');
@@ -72,7 +73,7 @@ await test('a booking is stored', async () => {
     body: JSON.stringify({ service_id: service.id, date, time: slot, customer_name: 'اختبار آلي', phone: '01000000000', stylist_id: 'any' }),
   });
   if (r.status !== 201) throw new Error('status ' + r.status + ' ' + JSON.stringify(r.body));
-  bookingId = r.body.booking.public_id;
+  bookingId = r.body.booking.public_id; bookedStylistId = r.body.booking.stylist_id;
   ownerToken = r.body.token;
   if (!ownerToken) throw new Error('no token issued with the booking');
   if (!bookingId) throw new Error('no public id');
@@ -81,7 +82,7 @@ await test('a booking is stored', async () => {
 await test('the same slot cannot be booked twice', async () => {
   const r = await call('/api/bookings', {
     method: 'POST',
-    body: JSON.stringify({ service_id: service.id, date, time: slot, customer_name: 'اختبار آلي', phone: '01000000001', stylist_id: 'any' }),
+    body: JSON.stringify({ service_id: service.id, date, time: slot, customer_name: 'اختبار آلي', phone: '01000000001', stylist_id: bookedStylistId }),
   });
   if (r.status < 400) throw new Error('second booking was accepted: ' + r.status);
 });
