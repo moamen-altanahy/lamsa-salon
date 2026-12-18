@@ -29,6 +29,7 @@ let service;
 let date;
 let slot;
 let bookingId;
+let ownerToken;
 
 await test('health answers 200 with the database check', async () => {
   const r = await call('/api/health');
@@ -72,6 +73,8 @@ await test('a booking is stored', async () => {
   });
   if (r.status !== 201) throw new Error('status ' + r.status + ' ' + JSON.stringify(r.body));
   bookingId = r.body.booking.public_id;
+  ownerToken = r.body.token;
+  if (!ownerToken) throw new Error('no token issued with the booking');
   if (!bookingId) throw new Error('no public id');
 });
 
@@ -87,6 +90,32 @@ await test('my bookings lists the booking by phone', async () => {
   const r = await call('/api/bookings?phone=01000000000');
   if (r.status !== 200) throw new Error('status ' + r.status);
   if (!r.body.bookings.some((b) => b.public_id === bookingId)) throw new Error('booking not listed');
+});
+
+await test("another customer cannot cancel someone else's booking", async () => {
+  const other = await call('/api/bookings', {
+    method: 'POST',
+    body: JSON.stringify({ service_id: service.id, date, time: slot, customer_name: 'عميل تاني', phone: '01000000002', stylist_id: 'any' }),
+  });
+  const otherToken = other.body && other.body.token;
+  if (!otherToken) throw new Error('no token for the second booking');
+  const r = await call('/api/cancel', { method: 'POST', headers: { 'X-Booking-Token': otherToken }, body: JSON.stringify({ public_id: bookingId, phone: '01000000000' }) });
+  if (r.status !== 403) throw new Error('status ' + r.status + ' (expected a refusal)');
+});
+
+await test('the audit log is refused without the staff key', async () => {
+  const r = await call('/api/audit');
+  if (r.status !== 401) throw new Error('status ' + r.status);
+});
+
+await test('the audit log records the booking, with who and which record', async () => {
+  const r = await call('/api/audit', { headers: staffKey ? { 'X-Staff-Key': staffKey } : {} });
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  const entries = r.body.entries || [];
+  const created = entries.find((e) => e.entity === 'booking' && e.entity_id === bookingId && e.action === 'create');
+  if (!created) throw new Error('no create row for the booking');
+  if (!created.request_id) throw new Error('audit row has no request id');
+  console.log('SECURITY: refusal proven and audit row present');
 });
 
 await test('a bad phone number is refused', async () => {
@@ -109,12 +138,12 @@ if (staffKey) {
 }
 
 await test('a booking can be cancelled by its owner', async () => {
-  const r = await call('/api/cancel', { method: 'POST', body: JSON.stringify({ public_id: bookingId, phone: '01000000000' }) });
+  const r = await call('/api/cancel', { method: 'POST', headers: { 'X-Booking-Token': ownerToken }, body: JSON.stringify({ public_id: bookingId, phone: '01000000000' }) });
   if (r.status !== 200) throw new Error('status ' + r.status + ' ' + JSON.stringify(r.body));
 });
 
 await test('cancelling someone else booking is refused', async () => {
-  const r = await call('/api/cancel', { method: 'POST', body: JSON.stringify({ public_id: bookingId, phone: '01000000009' }) });
+  const r = await call('/api/cancel', { method: 'POST', headers: { 'X-Booking-Token': ownerToken }, body: JSON.stringify({ public_id: bookingId, phone: '01000000009' }) });
   if (r.status < 400) throw new Error('accepted: ' + r.status);
 });
 

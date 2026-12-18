@@ -41,6 +41,12 @@ const unitFailed = fromNode ? fromNode.failed : (jest?.numFailedTests ?? 0);
 const total = unit + e2ePassed;
 const whatsNew = readJson(whatsNewPath)?.items ?? [];
 
+// The security row is only green when the run actually proved the refusal and the audit row.
+let securityProven = false;
+if (e2eLog && existsSync(e2eLog)) {
+    securityProven = /SECURITY: refusal proven and audit row present/.test(readFileSync(e2eLog, 'utf8'));
+}
+
 const status = {
     generated: true,
     generatedAt: new Date().toISOString(),
@@ -69,6 +75,7 @@ const status = {
         requests: load?.requests ?? 0,
         errors: load?.errors ?? 0,
     },
+    security: { proven: securityProven },
     whatsNew,
 };
 

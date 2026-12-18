@@ -1,6 +1,7 @@
 const { query, getPool } = require('../lib/db');
 const S = require('../lib/schedule');
 const H = require('../lib/hardening');
+const AUTH = require('../lib/auth');
 const O = require('../lib/observability');
 
 // Values the health and status answers report, so a run can be tied to a commit.
@@ -243,9 +244,24 @@ async function stats() {
   };
 }
 
+// Booking is the route an abuser would hammer, so it gets its own tighter budget.
+const bookingLimiter = new H.WindowLimiter(Number(process.env.BOOKING_THROTTLE_LIMIT || 5), Number(process.env.THROTTLE_TTL_MS || 60000));
 const writeLimiter = new H.WindowLimiter(Number(process.env.THROTTLE_LIMIT || 12), Number(process.env.THROTTLE_TTL_MS || 60 * 1000));
 const STAFF_ROUTES = ['agenda', 'stats', 'mark'];
 
+
+// One row per create, update and delete of a business object: who, what, which record, when,
+// from where, and with which request id. Read through the staff key only, never edited by a route.
+async function audit(actor, action, entity, entityId, req, rid, detail) {
+  try {
+    await query(
+      'INSERT INTO audit_log (actor, action, entity, entity_id, ip, request_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [actor, action, entity, String(entityId), H.clientKey(req), rid, detail ? JSON.stringify(detail) : null],
+    );
+  } catch (e) {
+    console.error('audit write failed ' + rid + ' ' + ((e && e.message) || e));
+  }
+}
 
 // Readiness: the database is checked on every call, so a green dot means the dependency answers.
 async function health(res, rid) {
@@ -312,10 +328,41 @@ async function handle(req, res) {
     if (path[0] === 'availability' && method === 'GET') return json(res, 200, await availability(q.get('date'), parseInt(q.get('service_id'), 10)));
     if (path[0] === 'agenda' && method === 'GET') return json(res, 200, await agenda(q.get('date')));
     if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
+    if (path[0] === 'audit' && method === 'GET') {
+      if (!H.isStaff(req, q)) return fail(res, 401, 'سجل التدقيق للمسؤولين بس (X-Staff-Key)');
+      const { rows } = await query(
+        'SELECT at, actor, action, entity, entity_id, ip, request_id, detail FROM audit_log ORDER BY at DESC LIMIT 50');
+      return json(res, 200, { entries: rows });
+    }
     if (path[0] === 'bookings' && method === 'GET') return json(res, 200, { bookings: await myBookings(q.get('phone')) });
-    if (path[0] === 'bookings' && method === 'POST') return json(res, 201, { booking: await createBooking(await readBody(req)) });
-    if (path[0] === 'cancel' && method === 'POST') return json(res, 200, { booking: await cancelBooking(await readBody(req)) });
-    if (path[0] === 'mark' && method === 'POST') return json(res, 200, { booking: await markBooking(await readBody(req)) });
+    if (path[0] === 'bookings' && method === 'POST') {
+      const gate = bookingLimiter.check('booking:' + H.clientKey(req));
+      if (!gate.ok) {
+        res.setHeader('Retry-After', String(gate.retryAfter));
+        return fail(res, 429, 'عدد الحجوزات كبير، استنى ' + gate.retryAfter + ' ثانية وجرب تاني');
+      }
+      const booking = await createBooking(await readBody(req));
+      await audit('customer', 'create', 'booking', booking.public_id, req, rid, { service: booking.service_id, date: booking.date, time: booking.time });
+      const token = AUTH.sign({ kind: 'booking', id: booking.public_id });
+      return json(res, 201, { booking, token });
+    }
+    if (path[0] === 'cancel' && method === 'POST') {
+      const body = await readBody(req);
+      // A booking can be cancelled by the customer who holds its token, or by the salon's staff key.
+      const token = req.headers['x-booking-token'] || body.token || '';
+      if (!AUTH.owns(token, 'booking', body.public_id) && !H.isStaff(req, q)) {
+        return fail(res, 403, 'الحجز ده مش بتاعك');
+      }
+      const booking = await cancelBooking(body);
+      await audit(token ? 'customer' : 'staff', 'cancel', 'booking', body.public_id, req, rid, null);
+      return json(res, 200, { booking });
+    }
+    if (path[0] === 'mark' && method === 'POST') {
+      const body = await readBody(req);
+      const booking = await markBooking(body);
+      await audit('staff', 'update', 'booking', body.public_id, req, rid, { to: body.status });
+      return json(res, 200, { booking });
+    }
     return fail(res, 404, 'المسار غير موجود');
   } catch (e) {
     const status = e.status || 500;

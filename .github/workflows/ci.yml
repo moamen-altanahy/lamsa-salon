@@ -33,6 +33,8 @@ jobs:
       GIT_COMMIT: ${{ github.sha }}
       PORT: '3114'
       THROTTLE_LIMIT: '10'
+      BOOKING_THROTTLE_LIMIT: '5'
+      AUTH_SECRET: ci_secret_not_a_real_one
       THROTTLE_TTL_MS: '60000'
       LAMSA_ADMIN_KEY: 'ci_staff_key_not_real'
     steps:

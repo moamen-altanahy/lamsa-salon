@@ -33,6 +33,19 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 CREATE INDEX IF NOT EXISTS bookings_date_idx ON bookings (booking_date, stylist_id, start_min);
 CREATE UNIQUE INDEX IF NOT EXISTS bookings_slot_idx ON bookings (stylist_id, booking_date, start_min) WHERE status <> 'cancelled';
+CREATE TABLE IF NOT EXISTS audit_log (
+  id bigserial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  actor text NOT NULL,
+  action text NOT NULL,
+  entity text NOT NULL,
+  entity_id text NOT NULL,
+  ip text,
+  request_id text,
+  detail jsonb
+);
+CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_entity_idx ON audit_log (entity, entity_id);
 `;
 (async () => {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
