@@ -163,5 +163,14 @@ await test('the write limiter answers 429 once the budget is spent', async () =>
   throw new Error('no 429 after the budget');
 });
 
+await test('the site root serves the page, not a 404', async () => {
+  // a staging project on the node preset serves no static files, so the function answers the root
+  const res = await fetch(base + '/');
+  const body = await res.text();
+  if (res.status !== 200) throw new Error('status ' + res.status);
+  if (!/text\/html/.test(res.headers.get('content-type') || '')) throw new Error('content-type ' + res.headers.get('content-type'));
+  if (!/<(!doctype|html)/i.test(body)) throw new Error('not a page');
+});
+
 console.log(`RESULT: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
