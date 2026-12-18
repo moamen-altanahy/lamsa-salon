@@ -285,8 +285,31 @@ const STAFF_ROUTES = ['agenda', 'stats', 'mark'];
 
 // One row per create, update and delete of a business object: who, what, which record, when,
 // from where, and with which request id. Read through the staff key only, never edited by a route.
+// The log's table has to exist before the first write or read, even on a database that was
+// seeded without it; the check runs once per process.
+let auditReady = null;
+function ensureAudit() {
+  if (!auditReady) {
+    auditReady = query(`CREATE TABLE IF NOT EXISTS audit_log (
+  id bigserial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  actor text NOT NULL,
+  action text NOT NULL,
+  entity text NOT NULL,
+  entity_id text NOT NULL,
+  ip text,
+  request_id text,
+  detail jsonb)`).catch((e) => {
+      auditReady = null;
+      throw e;
+    });
+  }
+  return auditReady;
+}
+
 async function audit(actor, action, entity, entityId, req, rid, detail) {
   try {
+    await ensureAudit();
     await query(
       'INSERT INTO audit_log (actor, action, entity, entity_id, ip, request_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7)',
       [actor, action, entity, String(entityId), H.clientKey(req), rid, detail ? JSON.stringify(detail) : null],
@@ -366,7 +389,10 @@ async function handle(req, res) {
     if (path[0] === 'agenda' && method === 'GET') return json(res, 200, await agenda(q.get('date')));
     if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
     if (path[0] === 'audit' && method === 'GET') {
-      if (!H.isStaff(req, q)) return fail(res, 401, 'سجل التدقيق للمسؤولين بس (X-Staff-Key)');
+      // fail closed: with no staff key configured isStaff says yes to everyone, which is fine for
+      // the kitchen board and not fine for the audit log
+      if (!H.staffKey() || !H.isStaff(req, q)) return fail(res, 401, 'سجل التدقيق للمسؤولين بس (X-Staff-Key)');
+      await ensureAudit();
       const { rows } = await query(
         'SELECT at, actor, action, entity, entity_id, ip, request_id, detail FROM audit_log ORDER BY at DESC LIMIT 50');
       return json(res, 200, { entries: rows });
