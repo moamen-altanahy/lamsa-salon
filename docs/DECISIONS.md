@@ -59,3 +59,11 @@ agent and request id; the status page shows the count.
   check is ever added, the staging hostname has to be in it.
 - **Setting the seed account's password on every run.** This project has no user accounts and no
   passwords, so there is no seed account that could silently become unusable.
+
+## Deploy budget
+
+The host allows one hundred deployments a day across the whole programme, and a deploy hook and
+a git push spend the same allowance. That is why this repository deploys once per project per
+day, from a push to `main` (production) or `staging` (staging), and only when the work is
+batched. No deploy is spent to look at a setting or a route: a change is checked locally or it
+shows up on the next real deploy.
