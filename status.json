@@ -1,28 +1,35 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-18T11:15:24.600Z",
-  "commit": "0f50be23f27e6344b121819da8f5fcba4f54d983",
+  "generatedAt": "2026-12-19T00:06:19.599Z",
+  "commit": "f26487736d6a6618900c969e371f4f231ccaf644",
   "branch": "main",
-  "runId": "50283566192",
-  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/50283566192",
+  "runId": "50415366620",
+  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/50415366620",
   "tests": {
-    "unit": 28,
+    "unit": 33,
     "integration": 0,
-    "e2e": 13,
-    "total": 41,
-    "passed": 41,
-    "failed": 1
+    "e2e": 20,
+    "total": 53,
+    "passed": 53,
+    "failed": 0
   },
   "coverage": {
-    "statements": 67.67,
-    "branches": 71.27,
-    "functions": 77.77,
-    "lines": 67.67
+    "statements": 63.42,
+    "branches": 69.58,
+    "functions": 75.4,
+    "lines": 63.42
   },
   "load": {
-    "p95Ms": 18.9,
+    "p95Ms": 26.7,
     "requests": 200,
     "errors": 0
+  },
+  "security": {
+    "proven": true
+  },
+  "restore": {
+    "proven": true,
+    "tables": 3
   },
   "whatsNew": [
     "CI: every push runs the test suite with coverage and writes the numbers on this page",
