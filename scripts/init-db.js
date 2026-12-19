@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 CREATE INDEX IF NOT EXISTS bookings_date_idx ON bookings (booking_date, stylist_id, start_min);
 CREATE UNIQUE INDEX IF NOT EXISTS bookings_slot_idx ON bookings (stylist_id, booking_date, start_min) WHERE status <> 'cancelled';
+CREATE TABLE IF NOT EXISTS company_limits (
+  key text PRIMARY KEY,
+  value numeric NOT NULL,
+  note_ar text,
+  note_en text
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id bigserial PRIMARY KEY,
   at timestamptz NOT NULL DEFAULT now(),
