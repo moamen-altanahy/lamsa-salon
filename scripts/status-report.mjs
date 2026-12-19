@@ -19,11 +19,13 @@ const whatsNewPath = arg('whats-new', 'docs/whats-new.json');
 
 let e2ePassed = 0;
 let e2eFailed = 0;
+let e2eParsed = false;
 if (e2eLog && existsSync(e2eLog)) {
     const m = readFileSync(e2eLog, 'utf8').match(/RESULT:\s*(\d+)\s*passed,\s*(\d+)\s*failed/);
     if (m) {
         e2ePassed = Number(m[1]);
         e2eFailed = Number(m[2]);
+        e2eParsed = true;
     }
 }
 
@@ -39,7 +41,15 @@ function nodeTestCounts(path) {
 const fromNode = nodeTestCounts(nodeTestLog);
 const unit = fromNode ? fromNode.passed : (jest?.numPassedTests ?? 0);
 const unitFailed = fromNode ? fromNode.failed : (jest?.numFailedTests ?? 0);
-const total = unit + e2ePassed;
+const total = unit + unitFailed + e2ePassed + e2eFailed;
+const passed = unit + e2ePassed;
+const failed = unitFailed + e2eFailed;
+// A triple that cannot all be true is never published: the row reads Pending with this reason instead.
+const countsReason = (e2eLog && existsSync(e2eLog) && !e2eParsed)
+    ? 'the end-to-end log has no RESULT line, so its counts are unknown'
+    : (passed + failed !== total || failed > total - passed
+        ? `the counts cannot all be true: ${passed} passed + ${failed} failed out of ${total}`
+        : null);
 const whatsNew = readJson(whatsNewPath)?.items ?? [];
 
 // The security row is only green when the run actually proved the refusal and the audit row.
@@ -63,8 +73,10 @@ const status = {
         integration: 0,
         e2e: e2ePassed,
         total,
-        passed: unit + e2ePassed,
-        failed: unitFailed + e2eFailed,
+        passed,
+        failed,
+        valid: countsReason === null,
+        reason: countsReason,
     },
     coverage: {
         statements: coverage?.total?.statements?.pct ?? 0,
