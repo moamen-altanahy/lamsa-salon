@@ -8,9 +8,11 @@ const CFG = {
   repo: 'https://github.com/moamen-altanahy/lamsa-salon',
   live: 'https://lamsa-salon-delta.vercel.app',
   staging: process.env.STAGING_URL || '',
-  audit: { text: 'staff key on the agenda, reports and booking-status routes, write rate limit, booking rules in the database', evidence: 'https://github.com/moamen-altanahy/lamsa-salon/blob/main/lib/hardening.js' },
   // the seeded catalogue is the services and the stylists; counting bookings alone reads zero
   // on a freshly seeded database, which understates what is actually there
+  dataPath: '/api/services',
+  cacheText: "cache: HTTP 60 s with stale-while-revalidate on the read endpoints",
+  auditText: "staff key on the agenda, reports and booking-status routes, write rate limit",
   seedQuery: 'select ((select count(*) from services) + (select count(*) from stylists))::int as n',
 };
 
