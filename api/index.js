@@ -387,6 +387,20 @@ async function handle(req, res) {
     }
     if (path[0] === 'availability' && method === 'GET') return json(res, 200, await availability(q.get('date'), parseInt(q.get('service_id'), 10)));
     if (path[0] === 'agenda' && method === 'GET') return json(res, 200, await agenda(q.get('date')));
+    if (path[0] === 'limits' && method === 'GET') {
+      // The limits the app enforces, read from the database the seed fills; the configuration is the
+      // fallback for a database that has not been seeded, and the answer says which one answered.
+      let rows = [];
+      try {
+        ({ rows } = await query('SELECT key, value, note_ar, note_en FROM company_limits ORDER BY key'));
+      } catch (e) { rows = []; }
+      if (rows.length) return cachedJson(req, res, { source: 'database', limits: rows });
+      return cachedJson(req, res, { source: 'configuration', limits: [
+        { key: 'open_min', value: S.OPEN_MIN, note_en: 'first slot of the day' },
+        { key: 'close_min', value: S.CLOSE_MIN, note_en: 'last slot of the day' },
+        { key: 'cancel_hours', value: S.CANCEL_HOURS, note_en: 'free cancellation window in hours' }
+      ] });
+    }
     if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
     if (path[0] === 'audit' && method === 'GET') {
       // fail closed: with no staff key configured isStaff says yes to everyone, which is fine for
