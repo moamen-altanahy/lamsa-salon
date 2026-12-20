@@ -8,6 +8,10 @@ const KNOWN = { services: 'services', availability: 'availability', agenda: 'age
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://localhost');
+  // /status and /demo are pages the function renders; on Vercel vercel.json rewrites them here,
+  // and on a plain Node host (Render) this server has to do the same mapping itself.
+  const PAGE = { '/status': 'status-page', '/demo': 'demo-page' }[u.pathname.replace(/\/$/, '')];
+  if (PAGE) return apiFor(PAGE)(req, res);
   if (u.pathname.startsWith('/api/')) {
     req.query = Object.fromEntries(u.searchParams.entries());
     const name = u.pathname.replace(/^\/api\/?/, '').split('/')[0];

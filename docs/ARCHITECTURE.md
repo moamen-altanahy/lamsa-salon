@@ -1,52 +1,65 @@
-# Architecture
+# Architecture — Lamsa salon booking
 
-**What it is.** Lamsa Salon (كوافير لمسة) is a small business application with a serverless API
-and a Postgres database behind it. A visitor opens the page, the page calls the API, the API reads and
-writes the database.
+**What it is.** A booking system for a salon: services and prices, availability computed on the server, bookings that cannot
+collide, cancellation with a stated policy, a daily agenda per stylist, and reports for utilisation and revenue. The
+availability is real: `lib/schedule.js` builds the slot grid from the salon's opening hours (10:00-20:00, closed Friday),
+each service's duration, a 15-minute cleaning buffer after every appointment, and the bookings already in Postgres.
 
-**Live.** https://lamsa-salon-delta.vercel.app · **Staging.** set by the staging branch deploy · **Health.** `https://lamsa-salon-delta.vercel.app/api/health` ·
-**Status.** `https://lamsa-salon-delta.vercel.app/status.html` · **API docs.** the route list in this file and `README.md`
+**Live.** https://moamen-altanahy.github.io/lamsa-salon/ · **API.** https://lamsa-salon-delta.vercel.app ·
+**Code.** https://github.com/moamen-altanahy/lamsa-salon
 
 ## Components
 
 | Layer | Technology | Why |
 | --- | --- | --- |
-| API | Node 22 serverless functions (`api/index.js` and one thin file per route) | one handler, no framework to keep patched |
-| Database | PostgreSQL (hosted, connection string in `DATABASE_URL`) | real rows, real constraints, real transactions |
-| Frontend | plain HTML/CSS/JS in the repository root | loads fast, no build step to break |
-| Hosting | Vercel for the API, GitHub Pages for the static copy of the page | free tier, both deploy from the same repository |
-| CI | GitHub Actions with a `postgres:16` service | the suite runs against a real database, not a mock |
+| Scheduling rules | `lib/schedule.js`, pure functions | the slot grid is the part that must be right, and it is testable without a server |
+| API | Node 22 serverless functions (`api/`) plus `server.js` for local runs | one deploy unit per route, a plain server for the tests |
+| Data | PostgreSQL (Neon) | the double-booking guarantee needs a transaction and a row lock |
+| Frontend | `index.html`, `ui.js`, `styles.css` on GitHub Pages | a static page over the JSON API |
+| Hardening | request id, security headers, budgets, JSON logs, error sink, status page | once, for every route |
 
-## Request path
+## Booking rules
 
-1. The browser loads the page (GitHub Pages, or the Vercel copy) and calls the API.
-2. `api/index.js` gives the request an id, sets the security headers, applies the write rate limit,
-   then routes by path.
-3. Routes that move money-bearing records check the staff key before touching the database.
-4. `lib/db.js` runs the query on one pooled connection; a cold database is retried instead of failing.
-5. Every response carries `X-Request-ID` and `X-Response-Time-ms`, and one JSON log line is written
-   with the same id, the status and the duration.
+```
+opening hours   10:00-20:00, closed Friday
+slot length     service duration + 15 minutes cleaning buffer
+availability    the grid minus the bookings already stored for that stylist
+booking         runs in a transaction: lock the stylist rows, re-check the overlap, insert
+                a second request for the same stylist and slot gets 409
+booking id      LM-YYMMDD-0001, from a sequence
+status          booked -> done | cancelled | no_show
+cancellation    free until 2 hours before the start, and the phone number must match
+```
 
 ## Data model
 
-Tables: stylists,services,bookings. The rules that must never break live in the database and in the tests:
-quantities are integers, money is `numeric` (never a float), and a write that changes several rows
-runs inside one transaction.
+| Table | Carries |
+| --- | --- |
+| `services` | name, duration, price |
+| `stylists` | name, working sections |
+| `bookings` | booking id, service, stylist, start, end, phone, status |
+| `audit_log` | writes, with the request id |
+| `error_events` | browser and server errors |
+
+Invariants: no two bookings overlap for one stylist; a slot grid never offers a time the rules exclude; a cancellation
+outside the free window is refused with the reason; reports are SQL aggregates over bookings, not stored totals.
+
+## Routes
+
+- `GET /api/services`, `GET /api/availability?date=&service_id=`, `POST /api/bookings`, `POST /api/bookings/:id/cancel`
+- `GET /api/agenda?date=`, `GET /api/reports`
+- `GET /health`, `GET /status`, `POST /api/errors`, `GET /api/errors/summary`
 
 ## Where the numbers on the status page come from
 
-| Number | Source |
-| --- | --- |
-| test count | the `node --test` summary in `test.log`, parsed by `scripts/status-report.mjs` |
-| coverage | `coverage/coverage-summary.json` from `c8` |
-| last CI run | `GITHUB_RUN_ID`, `GITHUB_SHA` and the run URL written into `status.json` by that run |
-| response time | the load test's p95 in `load-results.json`, plus the live round trip measured by the page |
-| health | a live `select 1` against the database on every call |
+CI runs the scheduling tests and the API tests with coverage, starts the app, runs the end-to-end script (which proves the
+409 against the live API) and the load test (200 requests), then writes `status.json`, which `/status` renders. The
+committed run records 53 tests passed, 0 failed, coverage of 63.42% statements (69.58% branches) and a p95 of 30.3 ms over
+200 requests with 0 errors.
 
 ## Known limits
 
-- The rate limiter is in-process, so on a serverless host the effective limit is per warm instance,
-  not global. The number is still real; the scope is smaller than a shared limiter.
-- No managed backups on the free tier: the backup story is the restore drill in CI plus a scheduled
-  export, and the drill output is the evidence.
-- Serverless cold starts show up in the p95 of the first requests after idle.
+- Coverage is 63.4% on statements: the front-end script and some report branches are not covered by the suite.
+- No restore drill recorded for the database.
+- The salon is a fictional brand; the price list is its own and the schedule rules are real.
+- No staging deployment with its own database.

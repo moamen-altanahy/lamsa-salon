@@ -1,61 +1,47 @@
-# Technical decisions
+# Technical decisions — Lamsa salon booking
 
-## D-001 — The status numbers are a generated file, never typed by hand
+## D-001 — Availability is computed, never stored
 
-**Chosen:** `scripts/status-report.mjs` reads the test, coverage, load and e2e output of the run and
-writes `status.json`; the workflow commits it back with `[skip ci]`.
-**Rejected:** numbers in the HTML.
-**Why:** a number a person can type drifts from the truth, and then every other claim is worth less.
-**Cost:** the workflow needs write permission to push that commit.
+**Chosen.** `lib/schedule.js` builds the slot grid from opening hours, service duration, the 15-minute buffer and the
+bookings already stored.
+**Rejected.** A precomputed slot table refreshed on write.
+**Why.** A stored grid is wrong the moment a booking is cancelled or a service duration changes, and then the page offers a
+time the rules exclude.
+**Cost.** Every availability request does the arithmetic; nine tests cover the grid instead of one table.
 
-## D-002 — The health endpoint checks the database
+## D-002 — Double booking is prevented in the transaction
 
-**Chosen:** `/api/health` runs `select 1` on every call and answers 503 when it fails, with the
-per-check timing in the body.
-**Rejected:** a static `{"ok":true}`.
-**Why:** a health check that cannot fail is decoration.
-**Cost:** a health poll costs one database round trip.
+**Chosen.** A booking locks the stylist rows, re-checks the overlap and inserts inside one transaction; a second request for
+the same stylist and slot gets HTTP 409.
+**Rejected.** A unique constraint on (stylist, start) only, which misses overlapping intervals of different lengths.
+**Why.** Two customers for one stylist at one time is the failure that kills trust in a booking system.
+**Cost.** Bookings for one stylist serialise for the length of the transaction.
 
-## D-003 — Rate limits come from the environment
+## D-003 — The cancellation policy is code, not a notice
 
-**Chosen:** `THROTTLE_LIMIT` and `THROTTLE_TTL_MS`; CI raises the limit for the suite.
-**Rejected:** a constant in the code.
-**Why:** the same code has to be strict in production and usable in a test run.
-**Cost:** a misconfigured environment silently loosens the limit, so the runbook names the variables.
+**Chosen.** Free cancellation until 2 hours before the start, and the phone number on the booking must match; otherwise the
+API refuses with the reason.
+**Rejected.** A policy paragraph on the page with an honour system.
+**Why.** A policy that is not enforced is a policy the salon argues about on the phone.
+**Cost.** A customer who loses their phone cannot cancel, and staff need a way to do it for them.
 
-## D-004 — Backups are proven by a restore
+## D-004 — Reports are SQL aggregates
 
-**Chosen:** `scripts/backup-restore-drill.mjs` dumps the database, restores into a scratch database,
-compares row counts table by table, drops the scratch database. It runs in CI on every push to main.
-**Rejected:** claiming managed backups the free tier does not provide.
-**Why:** a dump that was never restored is not a backup.
-**Cost:** the drill needs a second database's worth of space in the CI database.
+**Chosen.** Today's active bookings, expected revenue, cancellations, no-shows, utilisation per stylist (booked minutes over
+open minutes), the next seven days and the top services over 30 days are computed from the bookings.
+**Rejected.** A daily totals table.
+**Why.** One source of truth; a totals table drifts the first time a booking is edited.
+**Cost.** Each report run aggregates over the booking rows.
 
-## D-005 — Staging is a second deployment with its own data
+## D-005 — Numbers on the status page come from the run
 
-**Chosen:** the `staging` branch deploys the same code to its own URL against its own database.
-**Rejected:** pointing a "staging" link at production.
-**Why:** the portfolio contract asks for a URL a stranger can open and a health endpoint that answers
-without a login, while the production data stays clean for the demo.
-
-## D-006 — Error tracking is internal
-
-**Chosen:** the browser posts uncaught errors to the API, the row keeps message, stack, url, user
-agent and request id; the status page shows the count.
-**Rejected:** a third-party error service with an account and a paid tier.
-**Why:** same information at this scale, nothing leaves the deployment.
+**Chosen.** `status.json` is written from the test, e2e and load outputs.
+**Rejected.** Typed numbers.
+**Why.** The page must describe the deployed code, including the coverage it actually has (63.4% statements).
+**Cost.** CI needs write permission, and the commit carrying the numbers deploys.
 
 ## Limits of the free tier
 
-- In-process rate limiter: per warm instance, not global.
-- No managed database backups: the restore drill plus a scheduled export is the backup story.
-- Cold starts on the serverless host: the p95 includes them, and it is reported as measured.
-
-## Two findings that do not apply here, and why
-
-- **A host allowlist for the staging hostname.** Django and Flask validate the `Host` header; this
-  service does not. It is FastAPI, which accepts any host and is protected by the platform's routing
-  and the security headers this project sets, so there is no `ALLOWED_HOSTS` to extend. If a host
-  check is ever added, the staging hostname has to be in it.
-- **Setting the seed account's password on every run.** This project has no user accounts and no
-  passwords, so there is no seed account that could silently become unusable.
+- No restore drill recorded.
+- No staging deployment with its own database.
+- The front-end script is not covered by the suite, which is why statement coverage is 63.4%.

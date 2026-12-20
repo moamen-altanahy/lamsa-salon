@@ -1,7 +1,8 @@
 {
   "functions": {
     "api/index.js": {
-      "maxDuration": 15
+      "maxDuration": 15,
+      "includeFiles": "{index.html,ui.js,styles.css,docs/walkthrough-video.mp4}"
     }
   },
   "headers": [
@@ -32,6 +33,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/demo/video",
+      "destination": "/api/index"
+    },
     {
       "source": "/ui.js",
       "destination": "/api/index"

@@ -19,6 +19,8 @@ const STATIC = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/ui.js': ['ui.js', 'application/javascript; charset=utf-8'],
+  // the walkthrough recording that already sits in the repo: a finished asset that was doing nothing
+  '/demo/video': ['docs/walkthrough-video.mp4', 'video/mp4'],
 };
 const staticCache = {};
 function serveStatic(pathname, res) {
@@ -328,7 +330,7 @@ async function health(res, rid) {
   const ok = Object.values(checks).every((c) => c.ok);
   return json(res, ok ? 200 : 503, {
     ok, status: ok ? 'ok' : 'degraded', app: APP_NAME, version: APP_VERSION,
-    commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT || 'dev',
+    commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'dev',
     uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
     checks, request_id: rid,
   });
@@ -351,7 +353,7 @@ async function opsStatus(res, rid) {
       health: db.ok ? 'ok' : 'degraded',
       dbMs: db.ms,
       uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
-      commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT || 'dev',
+      commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'dev',
       region: process.env.VERCEL_REGION || null,
       request_id: rid,
     },
@@ -387,6 +389,20 @@ async function handle(req, res) {
     }
     if (path[0] === 'availability' && method === 'GET') return json(res, 200, await availability(q.get('date'), parseInt(q.get('service_id'), 10)));
     if (path[0] === 'agenda' && method === 'GET') return json(res, 200, await agenda(q.get('date')));
+    if (path[0] === 'limits' && method === 'GET') {
+      // The limits the app enforces, read from the database the seed fills; the configuration is the
+      // fallback for a database that has not been seeded, and the answer says which one answered.
+      let rows = [];
+      try {
+        ({ rows } = await query('SELECT key, value, note_ar, note_en FROM company_limits ORDER BY key'));
+      } catch (e) { rows = []; }
+      if (rows.length) return cachedJson(req, res, { source: 'database', limits: rows });
+      return cachedJson(req, res, { source: 'configuration', limits: [
+        { key: 'open_min', value: S.OPEN_MIN, note_en: 'first slot of the day' },
+        { key: 'close_min', value: S.CLOSE_MIN, note_en: 'last slot of the day' },
+        { key: 'cancel_hours', value: S.CANCEL_HOURS, note_en: 'free cancellation window in hours' }
+      ] });
+    }
     if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
     if (path[0] === 'audit' && method === 'GET') {
       // fail closed: with no staff key configured isStaff says yes to everyone, which is fine for

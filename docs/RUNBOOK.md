@@ -1,57 +1,68 @@
-# Runbook
+# Runbook — Lamsa salon booking
 
-## Check the service
+## 1. Check the service
 
 ```bash
-curl -s https://lamsa-salon-delta.vercel.app/api/health | jq .          # 200 and checks.db.ok true
-curl -s https://lamsa-salon-delta.vercel.app/api/ops/status | jq .live   # what the status page reads
-curl -s https://lamsa-salon-delta.vercel.app/status.html | head -5       # the page a stranger opens
+curl -s https://lamsa-salon-delta.vercel.app/health | jq .
+curl -s "https://lamsa-salon-delta.vercel.app/api/availability?date=$(date +%F)&service_id=1" | jq '.slots | length'
 ```
 
-## Run it locally
+`/health` checks the database. Availability for today is the fastest proof that the rules and the data are both alive.
+
+## 2. Run it locally
 
 ```bash
 npm ci
-export DATABASE_URL=postgres://user:pass@host:5432/db
-npm run db:init && npm run db:seed
-npm test                 # unit tests
-npm run dev              # http://localhost:3114
-npm run e2e              # end-to-end suite against a running instance
+export DATABASE_URL="postgresql://user:pass@host/db"
+node scripts/init-db.js && node scripts/seed.js
+node server.js            # http://127.0.0.1:3000
 ```
 
-## Run the tests the way CI does
+## 3. Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string, required |
+| `RATE_LIMIT` | request budget per client |
+| `APP_VERSION` | reported on `/health` |
+
+## 4. Tests, the way CI runs them
 
 ```bash
-npm run test:coverage
-LOAD_URL=http://127.0.0.1:3114/api/services npm run load
-DRILL_TABLES="stylists,services,bookings" npm run drill
-npm run status -- --coverage coverage/coverage-summary.json --node-test-log test.log \
-  --load load-results.json --e2e-log e2e.log --whats-new docs/whats-new.json --out status.json
+npm test                       # schedule and API tests with coverage
+node tests/api.e2e.mjs         # end-to-end, including the 409 on a double booking
+node scripts/load-test.mjs     # 200 requests
+node scripts/status-report.mjs # writes status.json
 ```
 
-## Deploy
+## 5. Deploy
 
-- `main` deploys production, `staging` deploys the staging URL, both after the tests pass.
-- After a deploy: check `/api/health` and `/status.html` on the new URL before saying it is live.
+Push to `main`: Vercel deploys the API, and the static page publishes to GitHub Pages from the same branch.
 
-## Backup and restore
+## 6. Rollback
+
+Revert the commit and push. Bookings live in Postgres; a code rollback does not move them, so a bad booking made by the
+previous version stays and has to be cancelled through the API.
+
+## 7. Backup and restore
 
 ```bash
-pg_dump "$DATABASE_URL" -Fc -f backup-$(date +%F).dump
-DRILL_TABLES="stylists,services,bookings" node scripts/backup-restore-drill.mjs   # restore into scratch, compare counts
-pg_restore --clean --no-owner -d "$DATABASE_URL" backup-YYYY-MM-DD.dump
+pg_dump "$DATABASE_URL" -Fc > lamsa-$(date +%F).dump
+pg_restore -d "$DATABASE_URL" --clean --if-exists lamsa-$(date +%F).dump
 ```
 
-## When something is wrong
+No drill result is recorded in `status.json` for this project; the export is the only backup that exists.
 
-| Symptom | First check | Then |
+## 8. When something looks wrong
+
+1. `GET /health` — the database check.
+2. `GET /api/availability?date=&service_id=` — an empty list can mean the day is closed (Friday) or fully booked.
+3. `GET /api/agenda?date=` — what is actually booked for that day.
+4. Take the request id from the response headers and grep the logs.
+
+| Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| `/api/health` 503 | the `checks` object | is `DATABASE_URL` set? is the database awake? |
-| status page shows old numbers | the last run on `main` | did the `[skip ci]` status commit land? |
-| 429 on normal use | `THROTTLE_LIMIT` | raise it, or narrow the route's own limit |
-| slow responses | the load test p95 and the access log's `ms` | missing index, or a cold start |
-
-## Access and secrets
-
-`DATABASE_URL` lives in the host's environment variables and in the CI service container only.
-The staff key (`LAMSA_ADMIN_KEY`) lives in the host environment; unset means the staff screens are open for the public demo.
+| No slots on a date | the salon is closed (Friday) or the day is full | check the agenda for that date |
+| Booking returns 409 | the slot was taken between the read and the write | offer the next slot; the lock did its job |
+| Cancel refused | less than 2 hours before the start, or the phone does not match | staff cancellation, or explain the policy |
+| Utilisation looks low | booked minutes over open minutes, and open minutes exclude Friday | check the report's denominator |
