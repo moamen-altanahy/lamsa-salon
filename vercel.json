@@ -43,19 +43,6 @@
           "value": "Origin"
         }
       ]
-    },
-    {
-      "source": "/status-sections.json",
-      "headers": [
-        {
-          "key": "Access-Control-Allow-Origin",
-          "value": "https://moamen-altanahy.github.io"
-        },
-        {
-          "key": "Vary",
-          "value": "Origin"
-        }
-      ]
     }
   ],
   "rewrites": [
