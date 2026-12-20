@@ -5,7 +5,8 @@
       "includeFiles": [
         "index.html",
         "ui.js",
-        "styles.css"
+        "styles.css",
+        "docs/walkthrough.mp4"
       ]
     }
   },
@@ -37,6 +38,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/demo/video",
+      "destination": "/api/index"
+    },
     {
       "source": "/ui.js",
       "destination": "/api/index"

@@ -19,6 +19,8 @@ const STATIC = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/ui.js': ['ui.js', 'application/javascript; charset=utf-8'],
+  // the walkthrough recording that already sits in the repo: a finished asset that was doing nothing
+  '/demo/video': ['docs/walkthrough.mp4', 'video/mp4'],
 };
 const staticCache = {};
 function serveStatic(pathname, res) {
