@@ -17,6 +17,11 @@ const e2eLog = arg('e2e-log', null);
 const out = arg('out', 'src/status/status.generated.ts');
 const whatsNewPath = arg('whats-new', 'docs/whats-new.json');
 
+// The staging host is a second Vercel project on the staging branch. It is only published when a
+// stranger can actually open it, so it comes from --staging and stays null otherwise - the row then
+// reads "not deployed yet" rather than naming a dead host.
+const staging = arg('staging', process.env.STAGING_URL || null);
+
 let e2ePassed = 0;
 let e2eFailed = 0;
 let e2eParsed = false;
@@ -91,6 +96,7 @@ const status = {
     },
     security: { proven: securityProven },
     restore: { proven: restoreProven, tables: drill && drill.tables ? Object.keys(drill.tables).length : 0 },
+    staging: staging || null,
     whatsNew,
 };
 
