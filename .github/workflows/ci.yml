@@ -107,6 +107,7 @@ jobs:
             --drill drill.json \
             --e2e-log e2e.log \
             --whats-new docs/whats-new.json \
+            --staging https://lamsa-salon-staging.vercel.app \
             --out status.json
       - uses: actions/upload-artifact@v4
         if: always()
