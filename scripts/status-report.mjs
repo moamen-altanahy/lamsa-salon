@@ -84,6 +84,9 @@ const status = {
         reason: countsReason,
     },
     coverage: {
+        // how many files the coverage tool actually measured: the page only calls the number
+        // real when it knows the size of what was measured, not just the percentage.
+        files: coverage ? Object.keys(coverage).filter((k) => k !== 'total').length : 0,
         statements: coverage?.total?.statements?.pct ?? 0,
         branches: coverage?.total?.branches?.pct ?? 0,
         functions: coverage?.total?.functions?.pct ?? 0,
