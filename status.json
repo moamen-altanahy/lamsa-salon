@@ -1,26 +1,28 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-19T00:12:58.345Z",
-  "commit": "2fdb973d7e668d840e52579b182d58eac50a5e40",
+  "generatedAt": "2026-12-20T05:58:46.902Z",
+  "commit": "02c4fc5cc9c82d2de04a67f29241a1ad9904b9e9",
   "branch": "main",
-  "runId": "50416211483",
-  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/50416211483",
+  "runId": "50588564794",
+  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/50588564794",
   "tests": {
-    "unit": 33,
+    "unit": 46,
     "integration": 0,
     "e2e": 20,
-    "total": 53,
-    "passed": 53,
-    "failed": 0
+    "total": 66,
+    "passed": 66,
+    "failed": 0,
+    "valid": true,
+    "reason": null
   },
   "coverage": {
-    "statements": 63.42,
-    "branches": 69.58,
-    "functions": 75.4,
-    "lines": 63.42
+    "statements": 70,
+    "branches": 67.32,
+    "functions": 76.81,
+    "lines": 70
   },
   "load": {
-    "p95Ms": 30.3,
+    "p95Ms": 18.4,
     "requests": 200,
     "errors": 0
   },
@@ -31,6 +33,7 @@
     "proven": true,
     "tables": 3
   },
+  "staging": "https://lamsa-salon-staging.vercel.app",
   "whatsNew": [
     "CI: every push runs the test suite with coverage and writes the numbers on this page",
     "Health endpoint that checks the database and answers 503 when it is down",
