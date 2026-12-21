@@ -99,6 +99,9 @@ const status = {
     },
     security: { proven: securityProven },
     restore: { proven: restoreProven, tables: drill && drill.tables ? Object.keys(drill.tables).length : 0 },
+    // Which of the docs this repository carries, decided where the files actually are: the
+    // deployed bundle does not always carry markdown, so the page reads this instead of looking.
+    docs: ['ARCHITECTURE.md', 'DECISIONS.md', 'API.md', 'RUNBOOK.md'].filter((f) => existsSync(`docs/${f}`)),
     staging: staging || null,
     whatsNew,
 };
