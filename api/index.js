@@ -346,6 +346,13 @@ async function opsStatus(res, rid) {
   let db = { ok: true, ms: null };
   try { await query('select 1'); db = { ok: true, ms: Date.now() - t }; }
   catch (e) { db = { ok: false, ms: Date.now() - t, error: String((e && e.message) || e).slice(0, 160) }; }
+  // The 24-hour error count, from the table the app writes: published so anything can read it, not
+  // just the page that renders it.
+  let errors24h = null;
+  try {
+    const r = await query("select count(*)::int as n from error_events where ts > now() - interval '24 hours'");
+    errors24h = r.rows[0] ? Number(r.rows[0].n) : null;
+  } catch (e) { errors24h = null; }
   return json(res, 200, {
     ci: ciStatus(),
     live: {
@@ -355,6 +362,7 @@ async function opsStatus(res, rid) {
       uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
       commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'dev',
       region: process.env.VERCEL_REGION || null,
+      errors24h: errors24h,
       latency: O.latencySummary(),
       request_id: rid,
     },

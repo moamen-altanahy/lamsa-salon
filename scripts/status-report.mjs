@@ -21,6 +21,7 @@ const whatsNewPath = arg('whats-new', 'docs/whats-new.json');
 // stranger can actually open it, so it comes from --staging and stays null otherwise - the row then
 // reads "not deployed yet" rather than naming a dead host.
 const staging = arg('staging', process.env.STAGING_URL || null);
+const liveUrl = arg('live', process.env.LIVE_URL || null);
 
 let e2ePassed = 0;
 let e2eFailed = 0;
@@ -64,6 +65,27 @@ if (e2eLog && existsSync(e2eLog)) {
     securityProven = /SECURITY: refusal proven and audit row present/.test(readFileSync(e2eLog, 'utf8'));
 }
 
+
+// The 24-hour error count is runtime data: CI cannot know it, and typing a number would be a lie.
+// So the report reads it from the deployment that is serving, and records where and when it read it.
+// A failure is null with the reason, never a zero nobody measured.
+let errors24h = { count: null, measuredAt: null, source: null, reason: 'no live URL was given to the report' };
+if (liveUrl) {
+    const source = liveUrl.replace(/\/$/, '') + '/api/ops/status';
+    try {
+        const res = await fetch(source, { signal: AbortSignal.timeout(8000), cache: 'no-store' });
+        const doc = await res.json();
+        const n = doc && doc.live ? doc.live.errors24h : null;
+        if (typeof n === 'number') {
+            errors24h = { count: n, measuredAt: new Date().toISOString(), source: source };
+        } else {
+            errors24h.reason = 'the ops status answered without an error count';
+        }
+    } catch (e) {
+        errors24h.reason = 'the ops status could not be read: ' + String((e && e.name) || e).slice(0, 40);
+    }
+}
+
 const status = {
     generated: true,
     generatedAt: new Date().toISOString(),
@@ -103,6 +125,7 @@ const status = {
     // deployed bundle does not always carry markdown, so the page reads this instead of looking.
     docs: ['ARCHITECTURE.md', 'DECISIONS.md', 'API.md', 'RUNBOOK.md'].filter((f) => existsSync(`docs/${f}`)),
     staging: staging || null,
+    errors24h: errors24h,
     whatsNew,
 };
 
