@@ -1,10 +1,10 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-22T00:41:21.055Z",
-  "commit": "f383dc5808a9ceb6d6f1eda82809e262997b6dba",
+  "generatedAt": "2026-12-22T06:49:38.201Z",
+  "commit": "54ed3279dc589f14bf2dbc706f5488c2f94decd7",
   "branch": "main",
-  "runId": "50937293102",
-  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/50937293102",
+  "runId": "50993876122",
+  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/50993876122",
   "tests": {
     "unit": 46,
     "integration": 0,
@@ -18,12 +18,12 @@
   "coverage": {
     "files": 8,
     "statements": 70.53,
-    "branches": 65.2,
+    "branches": 65.39,
     "functions": 76.81,
     "lines": 70.53
   },
   "load": {
-    "p95Ms": 21.1,
+    "p95Ms": 20.5,
     "requests": 200,
     "errors": 0
   },
