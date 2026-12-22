@@ -355,6 +355,7 @@ async function opsStatus(res, rid) {
       uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
       commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'dev',
       region: process.env.VERCEL_REGION || null,
+      latency: O.latencySummary(),
       request_id: rid,
     },
   });
