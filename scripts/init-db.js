@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
 CREATE INDEX IF NOT EXISTS audit_log_entity_idx ON audit_log (entity, entity_id);
+CREATE TABLE IF NOT EXISTS error_events (
+  id bigserial PRIMARY KEY,
+  ts timestamptz NOT NULL DEFAULT now(),
+  kind text,
+  message text,
+  url text,
+  request_id text
+);
+CREATE INDEX IF NOT EXISTS error_events_ts_idx ON error_events (ts DESC);
 `;
 (async () => {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
