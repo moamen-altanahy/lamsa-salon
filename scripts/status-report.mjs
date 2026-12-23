@@ -115,9 +115,15 @@ const status = {
         lines: coverage?.total?.lines?.pct ?? 0,
     },
     load: {
+        // A percentile from a sample that is too small is not published: the file carries null and
+        // the reason, so the page can say why instead of showing a number nobody measured.
         p95Ms: load?.p95Ms ?? null,
         requests: load?.requests ?? 0,
         errors: load?.errors ?? 0,
+        samples: load?.samples ?? null,
+        minSamples: load?.minSamples ?? null,
+        warmupMs: load?.warmupMs ?? null,
+        note: load?.note ?? null,
     },
     security: { proven: securityProven },
     restore: { proven: restoreProven, tables: drill && drill.tables ? Object.keys(drill.tables).length : 0 },
