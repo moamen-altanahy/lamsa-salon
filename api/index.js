@@ -374,11 +374,16 @@ async function opsStatus(res, rid) {
   // The 24-hour error count, from the table the app writes: published so anything can read it, not
   // just the page that renders it.
   let errors24h = null;
-  await ensureErrorTable().catch(() => {});
+  let errors24hNote = null;
+  await ensureErrorTable().catch((e) => { errors24hNote = 'the sink table could not be created: ' + String((e && e.message) || e).slice(0, 140); });
   try {
     const r = await query("select count(*)::int as n from error_events where ts > now() - interval '24 hours'");
     errors24h = r.rows[0] ? Number(r.rows[0].n) : null;
-  } catch (e) { errors24h = null; }
+  } catch (e) {
+    errors24h = null;
+    // A null with no explanation reads the same as a number nobody checked: say why.
+    errors24hNote = 'the count could not be read: ' + String((e && e.message) || e).slice(0, 140);
+  }
   return json(res, 200, {
     ci: ciStatus(),
     live: {
@@ -389,6 +394,7 @@ async function opsStatus(res, rid) {
       commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'dev',
       region: process.env.VERCEL_REGION || null,
       errors24h: errors24h,
+      errors24hNote: errors24hNote,
       latency: O.latencySummary(),
       request_id: rid,
     },
