@@ -112,6 +112,17 @@ test('the salon agenda shows a booking, and a locked deployment refuses the chan
   const locked = probe.status() === 401;
   expect([400, 401]).toContain(probe.status());
 
+  if (locked) {
+    // The agenda is a staff screen: with the admin key set the browser has no key, the API refuses
+    // the read, and the page cannot show the board. That refusal is the behaviour to check here.
+    const refused = await request.post(`/api/mark?id=${encodeURIComponent(booking.public_id)}`, { data: { status: 'done' } });
+    expect(refused.status()).toBe(401);
+    await page.goto('/?tab=today');
+    await expect(page.locator('.kcard')).toHaveCount(0);
+    test.skip(true, 'this deployment requires the staff key, so the agenda cannot load in a browser');
+    return;
+  }
+
   await page.goto('/?tab=today');
   await expect(page.getByRole('heading', { name: /أجندة/ })).toBeVisible();
   await page.locator('#agendaDate').fill(date);
@@ -119,14 +130,8 @@ test('the salon agenda shows a booking, and a locked deployment refuses the chan
 
   const card = page.locator('.kcard', { hasText: booking.public_id });
   await expect(card).toBeVisible();
-
-  if (locked) {
-    const refused = await request.post(`/api/mark?id=${encodeURIComponent(booking.public_id)}`, { data: { status: 'done' } });
-    expect(refused.status()).toBe(401);
-  } else {
-    await card.locator('[data-mark]').first().click();
-    await expect(page.locator('.kcard', { hasText: booking.public_id })).toContainText('تم');
-  }
+  await card.locator('[data-mark]').first().click();
+  await expect(page.locator('.kcard', { hasText: booking.public_id })).toContainText('تم');
 });
 
 test('the status page renders the nine-point standard', async ({ page }) => {
