@@ -1,6 +1,6 @@
 // Turns the real test, coverage and load output into the file the Status page reads.
 // Nothing here is typed by hand: every number comes from a runner or is left at zero.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 
 const arg = (name, fallback) => {
     const i = process.argv.indexOf(`--${name}`);
@@ -14,6 +14,8 @@ const nodeTestLog = arg('node-test-log', null);
 const load = readJson(arg('load', 'load-results.json'));
 const drill = readJson(arg('drill', 'drill.json'));
 const e2eLog = arg('e2e-log', null);
+// The browser suite writes its own JSON: a count from the runner, not from a hand-kept list.
+const playwright = readJson(arg('playwright', 'playwright-report.json'));
 const out = arg('out', 'src/status/status.generated.ts');
 const whatsNewPath = arg('whats-new', 'docs/whats-new.json');
 
@@ -47,9 +49,34 @@ function nodeTestCounts(path) {
 const fromNode = nodeTestCounts(nodeTestLog);
 const unit = fromNode ? fromNode.passed : (jest?.numPassedTests ?? 0);
 const unitFailed = fromNode ? fromNode.failed : (jest?.numFailedTests ?? 0);
-const total = unit + unitFailed + e2ePassed + e2eFailed;
-const passed = unit + e2ePassed;
-const failed = unitFailed + e2eFailed;
+// Playwright reports the tests it expected to pass and the ones that did not.
+let browserPassed = 0;
+let browserFailed = 0;
+if (playwright && playwright.stats && typeof playwright.stats.expected === 'number') {
+    browserPassed = playwright.stats.expected;
+    browserFailed = playwright.stats.unexpected ?? 0;
+}
+
+// How much of the app is TypeScript source, counted from the files rather than typed.
+let tsFiles = 0;
+try {
+    const walk = (dir) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const full = `${dir}/${entry.name}`;
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) tsFiles += 1;
+        }
+    };
+    walk('src');
+} catch (e) {
+    tsFiles = 0;
+}
+
+const e2eAllPassed = e2ePassed + browserPassed;
+const e2eAllFailed = e2eFailed + browserFailed;
+const total = unit + unitFailed + e2eAllPassed + e2eAllFailed;
+const passed = unit + e2eAllPassed;
+const failed = unitFailed + e2eAllFailed;
 // A triple that cannot all be true is never published: the row reads Pending with this reason instead.
 const countsReason = (e2eLog && existsSync(e2eLog) && !e2eParsed)
     ? 'the end-to-end log has no RESULT line, so its counts are unknown'
@@ -98,13 +125,16 @@ const status = {
     tests: {
         unit,
         integration: 0,
-        e2e: e2ePassed,
+        e2e: e2eAllPassed,
+        browser: { passed: browserPassed, failed: browserFailed },
+        api: { passed: e2ePassed, failed: e2eFailed },
         total,
         passed,
         failed,
         valid: countsReason === null,
         reason: countsReason,
     },
+    typescript: { source: 'src/', files: tsFiles },
     coverage: {
         // how many files the coverage tool actually measured: the page only calls the number
         // real when it knows the size of what was measured, not just the percentage.

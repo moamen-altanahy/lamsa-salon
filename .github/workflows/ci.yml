@@ -80,6 +80,22 @@ jobs:
             done
           fi
           exit "$code"
+      - name: Install the browser for the UI suite
+        run: npx playwright install --with-deps chromium
+      - name: Browser end-to-end suite (Playwright)
+        # Its own server on its own port (see playwright.config.ts). A failure prints its tail and
+        # raises the failing lines as annotations, so it can be read from the run page.
+        run: |
+          set +e
+          npx playwright test > pw.log 2>&1
+          code=$?
+          tail -80 pw.log
+          if [ "$code" -ne 0 ]; then
+            grep -E '✘|Error:|Timed out|expect\(|Received' pw.log | head -15 | while IFS= read -r line; do
+              echo "::error title=playwright::${line//\%/%25}"
+            done
+          fi
+          exit "$code"
       - name: Load test (p95 budget 2000 ms)
         env:
           LOAD_URL: http://127.0.0.1:3114/api/services
@@ -118,6 +134,7 @@ jobs:
           node scripts/status-report.mjs \
             --coverage coverage/coverage-summary.json \
             --jest test-results.json \
+            --playwright playwright-report.json \
             --load load-results.json \
             --drill drill.json \
             --e2e-log e2e.log \
@@ -133,6 +150,8 @@ jobs:
             coverage
             test.log
             e2e.log
+            playwright-report.json
+            pw.log
             load-results.json
             drill.json
             status.json
