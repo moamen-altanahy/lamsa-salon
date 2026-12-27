@@ -67,9 +67,19 @@ jobs:
           done
           echo "app did not become healthy"; tail -60 /tmp/app.log; exit 1
       - name: End-to-end suite against the running app
+        # A failure prints its tail and raises the failing lines as annotations, so a red run can be
+        # read from the run page without the job log.
         run: |
-          set -eo pipefail
-          node tests/api.e2e.mjs http://127.0.0.1:3114 2>&1 | tee e2e.log
+          set +e
+          node tests/api.e2e.mjs http://127.0.0.1:3114 > e2e.log 2>&1
+          code=$?
+          tail -60 e2e.log
+          if [ "$code" -ne 0 ]; then
+            grep -E 'not ok|Error|FAIL|RESULT' e2e.log | head -15 | while IFS= read -r line; do
+              echo "::error title=api-e2e::${line//\%/%25}"
+            done
+          fi
+          exit "$code"
       - name: Load test (p95 budget 2000 ms)
         env:
           LOAD_URL: http://127.0.0.1:3114/api/services
