@@ -5,8 +5,11 @@ export const GRID_MIN = 15; // مواعيد كل 15 دقيقة
 export const BUFFER_MIN = 15; // وقت تنظيف بعد كل خدمة
 export const CANCEL_HOURS = 2; // إلغاء مجاني حتى ساعتين قبل الميعاد
 
+export type StylistId = string | number;
+
 export interface Booking {
-  stylist_id: string;
+  /** optional: a summary that only needs the span does not have to carry it */
+  stylist_id?: StylistId;
   start_min: number;
   end_min: number;
   status: string;
@@ -15,7 +18,7 @@ export interface Booking {
 export interface FreeSlot {
   minute: number;
   time: string;
-  stylists: string[];
+  stylists: StylistId[];
 }
 
 function pad(n: number): string {
@@ -58,7 +61,7 @@ function blocked(booking: Booking): { start: number; end: number } {
 }
 
 export function stylistFree(
-  stylistId: string,
+  stylistId: StylistId,
   startMin: number,
   durationMin: number,
   bookings: Booking[],
@@ -76,7 +79,7 @@ export function freeSlots(input: {
   dateStr: string;
   durationMin: number;
   bookings: Booking[];
-  stylistIds: string[];
+  stylistIds: StylistId[];
 }): FreeSlot[] {
   const { dateStr, durationMin, bookings, stylistIds } = input;
   if (!isOpenDay(dateStr)) return [];
@@ -89,11 +92,11 @@ export function freeSlots(input: {
 }
 
 export function pickStylist(
-  stylistIds: string[],
+  stylistIds: StylistId[],
   startMin: number,
   durationMin: number,
   bookings: Booking[],
-): string | null {
+): StylistId | null {
   return stylistIds.find((id) => stylistFree(id, startMin, durationMin, bookings)) || null;
 }
 
@@ -101,7 +104,7 @@ export function canCancel(startAtMs: number, nowMs: number): boolean {
   return startAtMs - nowMs >= CANCEL_HOURS * 3600 * 1000;
 }
 
-export function utilization(bookings: Booking[], stylistIds: string[], dateStr: string): number {
+export function utilization(bookings: Booking[], stylistIds: StylistId[], dateStr: string): number {
   if (!isOpenDay(dateStr)) return 0;
   const openMin = CLOSE_MIN - OPEN_MIN;
   const booked = bookings

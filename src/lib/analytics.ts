@@ -15,9 +15,13 @@ function pct(minutes: number, stylistCount: number, open: boolean): number {
   return capacity ? Math.round((minutes / capacity) * 1000) / 10 : 0;
 }
 
-export function groupUtilization(bookings: S.Booking[], stylistIds: string[], dateStr: string): GroupUtilization {
+export function groupUtilization(
+  bookings: S.Booking[],
+  stylistIds: S.StylistId[],
+  dateStr: string,
+): GroupUtilization {
   const ids = (stylistIds || []).slice();
-  const minutes = new Map<string, number>(ids.map((id) => [id, 0]));
+  const minutes = new Map<S.StylistId, number>(ids.map((id) => [id, 0]));
   let totalMinutes = 0;
   let counted = 0;
   for (const b of bookings || []) {
@@ -26,7 +30,8 @@ export function groupUtilization(bookings: S.Booking[], stylistIds: string[], da
     if (!Number.isFinite(span) || span <= 0) continue;
     counted += 1;
     totalMinutes += span;
-    if (minutes.has(b.stylist_id)) minutes.set(b.stylist_id, (minutes.get(b.stylist_id) as number) + span);
+    if (b.stylist_id !== undefined && minutes.has(b.stylist_id))
+      minutes.set(b.stylist_id, (minutes.get(b.stylist_id) as number) + span);
   }
   const open = S.isOpenDay(dateStr);
   const byStylist: Record<string, number> = {};

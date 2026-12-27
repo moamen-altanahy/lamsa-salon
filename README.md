@@ -1,5 +1,9 @@
 # لمسة — نظام حجز مواعيد كوافير (Lamsa Salon Booking)
 
+[![CI](https://github.com/moamen-altanahy/lamsa-salon/actions/workflows/ci.yml/badge.svg)](https://github.com/moamen-altanahy/lamsa-salon/actions/workflows/ci.yml)
+[![Jest](https://img.shields.io/badge/tests-Jest-2ea44f)](https://github.com/moamen-altanahy/lamsa-salon/actions/workflows/ci.yml)
+[![TypeScript](https://img.shields.io/badge/source-TypeScript-3178c6)](https://github.com/moamen-altanahy/lamsa-salon/tree/main/src)
+
 نظام حجز كامل لكوافير: الخدمات والأسعار، مواعيد متاحة محسوبة على السيرفر، حجز بدون تعارض، إلغاء بسياسة واضحة، أجندة يومية للكوافيرات، وتقارير إشغال وإيراد.
 
 **Live:** https://moamen-altanahy.github.io/lamsa-salon/

@@ -92,7 +92,7 @@ export interface StatusConfig {
   cacheText?: string;
   auditText?: string;
   seedQuery?: string;
-  dbCheck?: boolean;
+  dbCheck?: boolean | (() => Promise<boolean>);
   indexCount?: any;
   errors24h?: any;
   seedRows?: any;

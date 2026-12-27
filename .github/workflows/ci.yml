@@ -45,9 +45,14 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
-      - name: Unit tests with coverage
+      - name: Build the TypeScript sources
         run: |
-          npx c8 --reporter=json-summary --reporter=text node --test tests/*.test.js > test.log 2>&1 || { tail -60 test.log; exit 1; }
+          npm run typecheck
+          npm run build
+      - name: Unit tests with coverage (Jest)
+        run: |
+          npx jest --coverage --coverageReporters=json-summary --coverageReporters=text \
+            --json --outputFile=test-results.json > test.log 2>&1 || { tail -60 test.log; exit 1; }
           tail -25 test.log
       - name: Database schema and seed data
         run: |
@@ -102,7 +107,7 @@ jobs:
         run: |
           node scripts/status-report.mjs \
             --coverage coverage/coverage-summary.json \
-            --node-test-log test.log \
+            --jest test-results.json \
             --load load-results.json \
             --drill drill.json \
             --e2e-log e2e.log \

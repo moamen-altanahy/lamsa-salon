@@ -187,9 +187,9 @@ async function createBooking(body: Record<string, any>): Promise<any> {
     const wanted = body.stylist_id && body.stylist_id !== 'any' ? parseInt(body.stylist_id, 10) : null;
     let stylistId: number | null = null;
     if (wanted) {
-      if (S.stylistFree(String(wanted), startMin, service.duration_min, existing)) stylistId = wanted;
+      if (S.stylistFree(wanted, startMin, service.duration_min, existing)) stylistId = wanted;
     } else {
-      const picked = S.pickStylist(stylists.map((s: any) => String(s.id)), startMin, service.duration_min, existing);
+      const picked = S.pickStylist(stylists.map((s: any) => s.id), startMin, service.duration_min, existing);
       stylistId = picked === null ? null : Number(picked);
     }
     if (!stylistId) throw Object.assign(new Error('الميعاد ده اتحجز، اختار ميعاد تاني'), { status: 409 });
