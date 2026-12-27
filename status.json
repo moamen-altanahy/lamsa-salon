@@ -1,19 +1,31 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-27T12:49:55.617Z",
-  "commit": "e003a9fb493044bec3b501266df361f1c5a3ec58",
+  "generatedAt": "2026-12-27T13:22:02.157Z",
+  "commit": "bdc803f97e6dff1f7b9ac1922e70606efaa43c8f",
   "branch": "main",
-  "runId": "52110947534",
-  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/52110947534",
+  "runId": "52114735668",
+  "runUrl": "https://github.com/moamen-altanahy/lamsa-salon/actions/runs/52114735668",
   "tests": {
     "unit": 46,
     "integration": 0,
-    "e2e": 20,
-    "total": 66,
-    "passed": 66,
+    "e2e": 26,
+    "browser": {
+      "passed": 6,
+      "failed": 0
+    },
+    "api": {
+      "passed": 20,
+      "failed": 0
+    },
+    "total": 72,
+    "passed": 72,
     "failed": 0,
     "valid": true,
     "reason": null
+  },
+  "typescript": {
+    "source": "src/",
+    "files": 20
   },
   "coverage": {
     "files": 8,
@@ -23,12 +35,12 @@
     "lines": 62.69
   },
   "load": {
-    "p95Ms": 20.3,
+    "p95Ms": 21.9,
     "requests": 200,
     "errors": 0,
     "samples": 200,
     "minSamples": 30,
-    "warmupMs": 45.4,
+    "warmupMs": 53.5,
     "note": null
   },
   "security": {
@@ -47,7 +59,7 @@
   "staging": "https://lamsa-salon-staging.vercel.app",
   "errors24h": {
     "count": 0,
-    "measuredAt": "2026-12-27T12:49:55.617Z",
+    "measuredAt": "2026-12-27T13:22:02.157Z",
     "source": "https://lamsa-salon-delta.vercel.app/api/ops/status"
   },
   "whatsNew": [
