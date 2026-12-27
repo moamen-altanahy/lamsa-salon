@@ -201,6 +201,10 @@ jobs:
           git status --short
           node -e "const s=require('./status.json'); console.log('status.json names', (s.ci&&s.ci.commit||s.commit||'?').slice(0,7))"
       - name: Deploy to Vercel
+        # Lamsa's live host is GitHub Pages (the Pages workflow deploys on every push to main); the
+        # Vercel project is a second target the free plan sometimes refuses. A refusal there must
+        # not redden a run whose tests passed and whose live site is Pages, so it warns.
+        continue-on-error: true
         if: steps.gate.outputs.deploy == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
