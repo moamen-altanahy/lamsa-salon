@@ -1,7 +1,9 @@
-node_modules
-.env
-*.log
+node_modules/
+coverage/
+dist/
+test-results/
+playwright-report.json
+junit.xml
+test-results.json
 .vercel
-.env*
-coverage
-.nyc_output
+*.log

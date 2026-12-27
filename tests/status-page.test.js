@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const page = require('../lib/status-page');
+const page = require('../status/status-page');
 
 function withStatusFile(contents, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-page-'));

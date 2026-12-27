@@ -2,23 +2,35 @@
 // The status page: one row per item of the client's nine-point standard, in his order, each with the
 // real value and a link to its evidence. A row without evidence reads Pending and says why.
 // Rendered on the server so it answers as a page on the deployed host.
-const fs = require('fs');
-const path = require('path');
-const { query } = require('./db');
+import fs from 'node:fs';
+import path from 'node:path';
+import { query } from '../lib/db';
 
-const ROOT = path.join(__dirname, '..');
+// The page reads files from the repository root (docs/, status.json). Compiled, this file sits in
+// status/; run from source by the tests, it sits in src/status/. Walk up to the directory that
+// carries package.json so both places resolve to the same root.
+function repoRoot(from: string): string {
+  let dir = from;
+  for (let i = 0; i < 5; i += 1) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+    dir = path.dirname(dir);
+  }
+  return path.resolve(from, '..');
+}
+
+const ROOT = repoRoot(__dirname);
 
 // The numbers come from status.json, which CI writes. STATUS_FILE lets a test read its own fixture.
 function serverLatencyText() {
   // What this process actually served, next to the burst the load test measured.
   try {
-    const L = require('./observability').latencySummary();
+    const L = require('../lib/observability').latencySummary();
     if (!L || !L.samples) return ' · server p50/p95: no requests measured since this instance started';
     return ` · server p50 ${L.p50Ms} ms / p95 ${L.p95Ms} ms over ${L.samples} requests since this instance started`;
   } catch (e) { return ''; }
 }
 
-function statusFile() {
+function statusFile(): Record<string, any> {
   const file = path.resolve(ROOT, process.env.STATUS_FILE || 'status.json');
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { generated: false }; }
 }
@@ -38,14 +50,14 @@ async function statusDoc() {
   return statusFile();
 }
 
-const exists = (rel) => {
+const exists = (rel: string): boolean => {
   try { return fs.existsSync(path.resolve(ROOT, rel)); } catch (e) { return false; }
 };
 
 const SLEEPY_HOSTS = ['onrender.com', 'railway.app', 'up.railway.app', 'fly.dev', 'koyeb.app'];
 // The staging host, and a warning when that host sleeps when idle. No host is printed until one
 // serves: a URL on this row is a claim that a stranger can open it.
-function stagingText(staging) {
+function stagingText(staging: string | null | undefined): string {
   if (!staging) return 'not deployed yet';
   let host = staging;
   try { host = new URL(staging).hostname; } catch (e) { /* keep the raw value */ }
@@ -56,9 +68,10 @@ function stagingText(staging) {
   return text;
 }
 
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s: unknown): string =>
+  String(s == null ? '' : s).replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
 
-function row(n, title, ar, value, evidence, status) {
+function row(n: number | string, title: string, ar: string, value: string, evidence?: string | null, status?: string): string {
   const cls = status === 'ok' ? 'ok' : status === 'pending' || status === 'pend' ? 'pend' : 'bad';
   const ev = evidence ? `<a href="${esc(evidence)}" rel="noopener">evidence</a>` : '';
   return `<tr><td class="n">${n}</td><td><b>${esc(title)}</b><span class="ar" dir="rtl" lang="ar">${esc(ar)}</span></td>
@@ -66,10 +79,34 @@ function row(n, title, ar, value, evidence, status) {
 }
 
 // The four live numbers are cached for a minute; tests inject their own and bypass the cache.
-let liveCache = { at: 0, value: null };
+let liveCache: { at: number; value: LiveFacts | null } = { at: 0, value: null };
 const LIVE_TTL_MS = 60 * 1000;
 
-async function render(cfg) {
+export interface StatusConfig {
+  nameEn?: string;
+  nameAr?: string;
+  repo?: string;
+  live?: string;
+  staging?: string;
+  dataPath?: string;
+  cacheText?: string;
+  auditText?: string;
+  seedQuery?: string;
+  dbCheck?: boolean;
+  indexCount?: any;
+  errors24h?: any;
+  seedRows?: any;
+}
+
+interface LiveFacts {
+  dbOk: boolean;
+  dbMs: number | null;
+  seedRows: number | null;
+  indexCount: number | null;
+  errors24h: number | null;
+}
+
+export async function render(cfg: StatusConfig): Promise<string> {
   const c = cfg || {};
   const ci = await statusDoc();
 
@@ -77,15 +114,15 @@ async function render(cfg) {
   // often than the database changes, and every measurement is a round trip the free tier pays
   // for. The page says how old they are, so a cached row still tells the truth about itself.
   const injected = ['dbCheck', 'indexCount', 'errors24h', 'seedRows', 'seedQuery']
-    .some((k) => typeof c[k] !== 'undefined');
+    .some((k) => typeof (c as Record<string, unknown>)[k] !== 'undefined');
   const cached = !injected && liveCache.value && Date.now() - liveCache.at < LIVE_TTL_MS ? liveCache : null;
   let dbOk = false;
-  let dbMs = null;
-  let seedRows = null;
-  let indexCount = null;
-  let errors24h = null;
-  let factsAt = null;
-  if (cached) {
+  let dbMs: number | null = null;
+  let seedRows: number | null = null;
+  let indexCount: number | null = null;
+  let errors24h: number | null = null;
+  let factsAt: number | null = null;
+  if (cached && cached.value) {
     ({ dbOk, dbMs, seedRows, indexCount, errors24h } = cached.value);
     factsAt = cached.at;
   } else {
@@ -117,7 +154,7 @@ async function render(cfg) {
       if (typeof c.seedRows === 'function') {
         try { seedRows = await c.seedRows(); } catch (e) { seedRows = null; }
       } else if (c.seedQuery) {
-        try { const r = await query(c.seedQuery); seedRows = r.rows[0] ? Object.values(r.rows[0])[0] : null; } catch (e) { seedRows = null; }
+        try { const r = await query(c.seedQuery); seedRows = r.rows[0] ? Number(Object.values(r.rows[0])[0]) : null; } catch (e) { seedRows = null; }
       }
     } catch (e) { dbMs = Date.now() - t; }
   factsAt = Date.now();
@@ -247,7 +284,7 @@ async function render(cfg) {
   const lag = ci.commit && !String(buildCommit).startsWith(String(ci.commit).slice(0, 7))
     ? `<p class="lag">The numbers above come from <code>${esc(String(ci.commit).slice(0, 7))}</code> and this page was built from <code>${esc(String(buildCommit).slice(0, 7))}</code>. That gap is expected: CI commits the numbers back, so a page always trails the run that produced them by one build.</p>`
     : '';
-  const items = (ci.whatsNew || []).map((x) => '<li>' + esc(x) + '</li>').join('') || '<li>the first CI run fills this list</li>';
+  const items = ((ci.whatsNew || []) as string[]).map((x: string) => '<li>' + esc(x) + '</li>').join('') || '<li>the first CI run fills this list</li>';
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Status - ${esc(c.nameEn || 'Status')}</title><style>
@@ -272,4 +309,4 @@ a{color:#0f766e}code{background:#eef3f4;padding:1px 5px;border-radius:5px}.note{
 </main></body></html>`;
 }
 
-module.exports = { render, stagingText };
+export { stagingText };

@@ -65,7 +65,13 @@ const PROBES = [
   }
 ];
 
-function page(opts) {
+export interface DemoPageOptions {
+  name: string;
+  nameAr: string;
+  repo: string;
+}
+
+export function page(opts: DemoPageOptions): string {
   const o = opts || {};
   const name = o.name || 'Guided demo';
   const nameAr = o.nameAr || '';
@@ -115,4 +121,4 @@ ${cases}
 </main></body></html>`;
 }
 
-module.exports = { page, PROBES };
+export { PROBES };
