@@ -7,3 +7,6 @@ junit.xml
 test-results.json
 .vercel
 *.log
+
+# the host build output, produced by scripts/copy-build.mjs
+public/
